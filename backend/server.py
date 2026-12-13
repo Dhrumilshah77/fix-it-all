@@ -132,7 +132,7 @@ async def create_job(photo: Optional[UploadFile] = File(None), photo_url: str = 
         try:
             saved = replay_for(path)
             if saved:
-                for delay, ev in pipeline.paced(pipeline.saved_events(saved), REPLAY_SECONDS):
+                for delay, ev in pipeline.paced(pipeline.saved_events(saved["job"]), saved["seconds"]):
                     time.sleep(delay)
                     JOBS[job_id].append(ev)
                 return
@@ -144,19 +144,21 @@ async def create_job(photo: Optional[UploadFile] = File(None), photo_url: str = 
     return {"job_id": job_id}
 
 
-REPLAYS = Path(__file__).parent / "replays.json"  # saved jobs to replay for a matching photo: [{title, job}]
+REPLAYS = Path(__file__).parent / "replays.json"  # saved jobs to replay for a matching photo: [{title, job, seconds?}]
 REPLAY_SECONDS = float(os.environ.get("REPLAY_SECONDS", "0") or 0)  # 0 turns replays off
 
 
-def replay_for(path) -> Optional[str]:
-    """For a demo: if replays are on and the upload looks like a saved job's photo, return that job's id."""
+def replay_for(path) -> Optional[dict]:
+    """For a demo: if replays are on and the upload looks like a saved job's photo, return {job, seconds}.
+    An entry's own "seconds" overrides REPLAY_SECONDS."""
     if REPLAY_SECONDS <= 0 or not REPLAYS.exists():
         return None
     for r in json.loads(REPLAYS.read_text()):
         photos = sorted((pipeline.JOBS_DIR / r["job"]).glob("photo*"))
         if photos and pipeline.same_photo(path, photos[0]):
-            print(f"[replay] {path.name} looks like {r['job']} ({r.get('title', '')}); replaying over {REPLAY_SECONDS:g}s")
-            return r["job"]
+            secs = float(r.get("seconds", REPLAY_SECONDS))
+            print(f"[replay] {path.name} looks like {r['job']} ({r.get('title', '')}); replaying over {secs:g}s")
+            return {"job": r["job"], "seconds": secs}
     return None
 
 
