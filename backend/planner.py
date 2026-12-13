@@ -37,11 +37,21 @@ Rules for each step's "video_prompt" (the video model has NO memory of earlier s
 - Plain language, 40 to 90 words. No sound, no on-screen text, no faces.
 - Only show actions that a hand can do in about 5 seconds. Split longer actions into more steps.
 
+Also pick the ONE most common or most costly mistake people make on this fix, and the step where they make it.
+Its "video_prompt" follows the same rules, but the hands make that mistake and the realistic bad result is visible
+(it slips, spills, cracks, strips, jams or breaks). Nobody gets hurt: no injuries, no blood.
+
 Return ONLY JSON, no prose, with this shape:
 {"mode": "auto", "object": "...", "problem": "...", "safe": true, "refusal_reason": null, "result": "one sentence: what it looks like when fixed",
  "tools_needed": ["..."],
- "steps": [{"title": "short title", "instruction": "one or two sentences for the user", "video_prompt": "...", "seconds": 5}]}
+ "steps": [{"title": "short title", "instruction": "one or two sentences for the user", "video_prompt": "...", "seconds": 5}],
+ "mistake": {"step": 2, "title": "short: the mistake, e.g. Prying it with a knife", "why": "one sentence: what goes wrong", "video_prompt": "..."}}
 """
+
+MISTAKE_PROMPT = ("Same scene, same viewpoint. A pair of hands tries to do this the wrong way: {action}. They rush it, "
+                  "use too much force and a careless grip, and it goes wrong in a realistic way: something slips, spills, "
+                  "cracks or breaks, and the problem gets worse. Nobody gets hurt. The camera stays where it is. "
+                  "One continuous shot.")
 
 
 def _mime(path):
@@ -186,10 +196,36 @@ def quick_plan(problem) -> dict:
 def make_plan(photo_path, text) -> dict:
     """Route: the user's own steps (no LLM) > LLM planner (if a key is set) > quick single clip (Reactor only)."""
     if len(_split_steps(text)) >= 2:
-        return from_user_steps("", text)
-    if has_llm_key():
-        return plan(photo_path, text)
-    return quick_plan(text)
+        p = from_user_steps("", text)
+    elif has_llm_key():
+        p = plan(photo_path, text)
+    else:
+        p = quick_plan(text)
+    return add_mistake(p)
+
+
+def add_mistake(p) -> dict:
+    """Fill in p["mistake"]: the wrong way to do one step, rendered from that step's start frame.
+    The LLM names the mistake when it can; otherwise FastPAN2's rewriter invents a realistic failure."""
+    if not p.get("safe", True) or not p.get("steps"):
+        p.pop("mistake", None)
+        return p
+    m = p.get("mistake") if isinstance(p.get("mistake"), dict) else {}
+    n = len(p["steps"])
+    try:
+        idx = min(max(int(m.get("step") or n), 1), n)
+    except (TypeError, ValueError):
+        idx = n
+    action = (f"fix it ({p['problem']})" if p.get("mode") == "quick"
+              else p["steps"][idx - 1]["instruction"].rstrip("."))
+    p["mistake"] = {
+        "step": idx,
+        "title": m.get("title") or "What if you rush it?",
+        "why": m.get("why") or "Forcing or rushing this step can make it worse. Go slowly and follow the steps.",
+        "seconds": 5,
+        "video_prompt": m.get("video_prompt") or MISTAKE_PROMPT.format(action=action),
+    }
+    return p
 
 
 def plan(photo_path, problem_text) -> dict:

@@ -14,6 +14,9 @@ How the steps are chosen:
 | Only the problem ("lid is stuck") | Reactor only | Quick fix: one 10 s clip from your photo to the fixed result |
 | Only the problem, with `GEMINI_API_KEY` set | Reactor + Gemini (free) | Gemini reads the photo and writes 3 to 5 safe steps |
 
+Every job also gets a **"Don't do this"** clip: FastPAN2 branches from the same frame as the riskiest step and
+simulates the wrong way (rushed, forced) and what goes wrong. With Gemini, it names the specific mistake. Turn it off with `SHOW_MISTAKE=0`.
+
 ## Run (3 terminals on the Mac)
 
 1. Backend (Python 3.10 or newer; macOS's built-in `python3` is 3.9)

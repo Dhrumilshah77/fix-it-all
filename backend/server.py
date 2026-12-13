@@ -66,6 +66,8 @@ def whatsapp_events(to):
         elif kind == "clip":
             s = d["step"]
             wa_send(to, f"Step {d['index']}/{d['total']}: {s['title']}\n{s['instruction']}", d["rel"])
+        elif kind == "mistake":
+            wa_send(to, f"Don't do this (step {d['step']}): {d['title']}\n{d['why']}", d["rel"])
         elif kind == "done" and d.get("full_rel"):
             wa_send(to, "All steps in one video. Videos are illustrations: follow the written steps.", d["full_rel"])
     return on_event

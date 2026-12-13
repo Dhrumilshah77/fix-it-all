@@ -10,6 +10,7 @@
  #plan{margin-top:1.5rem} .step{background:#fff;border:1px solid #e5e3dc;border-radius:10px;padding:1rem;margin:.75rem 0}
  .step h3{margin:0 0 .3rem} .step p{margin:0 0 .6rem} video{width:100%;border-radius:8px;background:#000}
  .wait{color:#888;font-style:italic} .warn{background:#fff4e5;border-color:#f0c27b}
+ .bad{background:#fff0ee;border-color:#e8806f;margin-left:1.5rem} .bad h3{color:#b3261e}
 </style></head><body>
 <h1>Fix It All</h1><p class="sub">Send a photo of the broken thing. Get the fix, step by step, on your own photo.</p>
 <form id="f"><input type="file" name="photo" accept="image/*" required>
@@ -24,9 +25,13 @@ async function poll(id,seen){const {events}=await (await fetch('/api/jobs/'+id))
  const last=events[events.length-1];
  if(!last||!['done','error'].includes(last.kind)&&!(last.kind==='plan'&&last.data.safe===false)) setTimeout(()=>poll(id,events.length),2000);}
 function show({kind,data}){
- if(kind==='plan'){ if(data.safe===false){$('#status').textContent='';$('#plan').innerHTML=`<div class="step warn"><h3>Better call a pro</h3><p>${data.refusal_reason||''}</p></div>`;return;}
+ if(kind==='plan'){ window.__plan=data; if(data.safe===false){$('#status').textContent='';$('#plan').innerHTML=`<div class="step warn"><h3>Better call a pro</h3><p>${data.refusal_reason||''}</p></div>`;return;}
   $('#status').textContent=[data.object,data.problem].filter(Boolean).join(': ')+(data.tools_needed?.length?` · You'll need: ${data.tools_needed.join(', ')}`:'');
   $('#plan').innerHTML=data.steps.map((s,i)=>`<div class="step" id="s${i+1}"><h3>${i+1}. ${s.title}</h3><p>${s.instruction}</p><div class="wait">Making this step's video...</div></div>`).join('');}
+ if(kind==='mistake_started'){const m=window.__plan?.mistake;document.querySelector('#s'+data.step)?.insertAdjacentHTML('afterend',
+  `<div class="step bad" id="m"><h3>Don't do this: ${data.title}</h3><p>${m?.why||''}</p><div class="wait">Simulating the wrong way...</div></div>`);}
+ if(kind==='mistake'){const el=document.querySelector('#m .wait');if(el)el.outerHTML=`<video src="/media/${data.rel}" autoplay muted loop playsinline controls></video>`;}
+ if(kind==='mistake_error'){document.querySelector('#m')?.remove();}
  if(kind==='clip'){const el=document.querySelector('#s'+data.index+' .wait');el.outerHTML=`<video src="/media/${data.rel}" autoplay muted loop playsinline controls></video>`;}
  if(kind==='done'){$('#status').textContent+=` · done in ${data.seconds}s`;}
  if(kind==='error'){$('#status').textContent='Error: '+data.message;}}

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -15,6 +17,7 @@ import reactor
 
 JOBS_DIR = Path(__file__).parent / "jobs"
 W, H = 1248, 704
+SHOW_MISTAKE = os.environ.get("SHOW_MISTAKE", "1") != "0"  # one extra "wrong way" clip per job
 
 
 def prep_image(src, dst) -> dict:
@@ -44,6 +47,19 @@ def stitch(videos, out) -> str | None:
     return str(out) if subprocess.run(cmd).returncode == 0 else None
 
 
+def _render_mistake(mistake, job, frame, seed, job_id, on_event, out):
+    """Render the wrong way to do one step. A failure here never fails the job."""
+    on_event("mistake_started", {"step": mistake["step"], "title": mistake["title"]})
+    try:
+        reactor.render(mistake["video_prompt"], job / "mistake", seconds=mistake["seconds"],
+                       seed=seed + 100, start_image=frame)
+        out["rel"] = f"{job_id}/mistake/output.mp4"
+        on_event("mistake", {**mistake, "rel": out["rel"]})
+    except Exception as e:
+        print("[mistake] error:", repr(e))
+        on_event("mistake_error", {"step": mistake["step"], "message": str(e)})
+
+
 def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42) -> dict:
     job_id = job_id or uuid.uuid4().hex[:10]
     job = JOBS_DIR / job_id
@@ -61,7 +77,13 @@ def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42) 
         return {"job_id": job_id, "plan": p, "clips": []}
 
     clips, frame = [], start
+    mistake = p.get("mistake") if SHOW_MISTAKE else None
+    mistake_thread, mistake_out = None, {}
     for i, step in enumerate(p["steps"], 1):
+        if mistake and i == mistake["step"]:  # branch the wrong way from the same frame as the right way
+            mistake_thread = threading.Thread(target=_render_mistake, daemon=True,
+                                              args=(mistake, job, frame, seed, job_id, on_event, mistake_out))
+            mistake_thread.start()
         on_event("step_started", {"index": i, "total": len(p["steps"]), "step": step})
         r = reactor.render(step["video_prompt"], job / f"step{i}", seconds=step["seconds"],
                            seed=seed + i, start_image=frame)
@@ -72,7 +94,9 @@ def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42) 
 
     full = stitch(clips, job / "full.mp4")
     shutil.copy(frame, job / "after.png")  # last frame of the last step = the fixed result
-    out = {"job_id": job_id, "plan": p, "clips": clips, "full": full,
+    if mistake_thread:
+        mistake_thread.join()
+    out = {"job_id": job_id, "plan": p, "clips": clips, "full": full, "mistake_rel": mistake_out.get("rel"),
            "full_rel": f"{job_id}/full.mp4" if full else None,
            "clip_rels": [f"{job_id}/step{i}/output.mp4" for i in range(1, len(clips) + 1)],
            "before_rel": f"{job_id}/start.png", "after_rel": f"{job_id}/after.png",

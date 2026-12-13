@@ -11,8 +11,9 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 const DEFAULT_API = process.env.EXPO_PUBLIC_API_URL ?? '';
 
 type Step = { title: string; instruction: string; video?: string };
+type Mistake = { step: number; title: string; why: string; video?: string; failed?: boolean };
 type Plan = {
-  mode?: string; result?: string;
+  mode?: string; result?: string; mistake?: Mistake;
   object?: string; problem?: string; safe?: boolean; refusal_reason?: string | null;
   tools_needed?: string[]; steps: Step[];
 };
@@ -24,6 +25,20 @@ const C = { bg: '#0E0F0C', card: '#1A1B17', line: '#2A2C25', text: '#F3F1EA', di
 function Clip({ uri }: { uri: string }) {
   const player = useVideoPlayer(uri, (p) => { p.loop = true; p.muted = true; p.play(); });
   return <VideoView player={player} style={s.video} contentFit="contain" nativeControls />;
+}
+
+function MistakeCard({ m }: { m: Mistake }) {
+  // The wrong way, simulated by FastPAN2 from the same frame as the right way.
+  return (
+    <View style={s.mistake}>
+      <Text style={[s.stepNum, { color: C.warn }]}>DON'T DO THIS</Text>
+      <Text style={s.stepTitle}>{m.title}</Text>
+      <Text style={s.body}>{m.why}</Text>
+      {m.video ? <Clip uri={m.video} /> : (
+        <View style={[s.video, s.empty]}><ActivityIndicator color={C.warn} /><Text style={s.emptyText}>Simulating the wrong way</Text></View>
+      )}
+    </View>
+  );
 }
 
 function Playlist({ uris }: { uris: string[] }) {
@@ -109,6 +124,10 @@ export default function App() {
             setStatus(`Making step ${d.index} of ${d.total}...`);
           } else if (ev.kind === 'clip' && p) {
             p = { ...p, steps: p.steps.map((st, i) => (i === d.index - 1 ? { ...st, video: `${base}/media/${d.rel}` } : st)) };
+          } else if (ev.kind === 'mistake' && p?.mistake) {
+            p = { ...p, mistake: { ...p.mistake, video: `${base}/media/${d.rel}` } };
+          } else if (ev.kind === 'mistake_error' && p?.mistake) {
+            p = { ...p, mistake: { ...p.mistake, failed: true } };
           } else if (ev.kind === 'done') {
             finished = true; setStatus('Fixed. All steps ready.'); setElapsed(d.seconds);
             const vids = d.full_rel ? [d.full_rel] : (d.clip_rels ?? []);
@@ -212,6 +231,7 @@ export default function App() {
                   {st.video ? <Clip uri={st.video} /> : (
                     <View style={[s.video, s.empty]}><ActivityIndicator color={C.dim} /><Text style={s.emptyText}>Making this step's video</Text></View>
                   )}
+                  {plan.mistake && plan.mistake.step === i + 1 && !plan.mistake.failed && <MistakeCard m={plan.mistake} />}
                 </View>
               ))}
               <Text style={s.disclaimer}>Videos are illustrations. Follow the written steps, and stop if anything looks unsafe.</Text>
@@ -234,6 +254,7 @@ export default function App() {
             <Text style={[s.brand, { color: C.ok }]}>Fixed.</Text>
             {!!plan?.result && <Text style={s.tagline}>{plan.result}</Text>}
             <Playlist uris={result.videos} />
+            {plan?.mistake?.video && <MistakeCard m={plan.mistake} />}
             <View style={[s.row, { marginTop: 14 }]}>
               <View style={{ flex: 1 }}><Text style={s.label}>Before</Text><Image source={{ uri: result.before }} style={s.thumb} /></View>
               <View style={{ flex: 1 }}><Text style={[s.label, { color: C.ok }]}>After</Text><Image source={{ uri: result.after }} style={s.thumb} /></View>
@@ -277,5 +298,6 @@ const s = StyleSheet.create({
   video: { width: '100%', aspectRatio: 1248 / 704, borderRadius: 10, marginTop: 10, backgroundColor: '#000' },
   badge: { color: C.bg, backgroundColor: C.accent, alignSelf: 'flex-start', fontSize: 11, fontWeight: '800', letterSpacing: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, marginBottom: 8, overflow: 'hidden' },
   thumb: { width: '100%', aspectRatio: 1248 / 704, borderRadius: 10, backgroundColor: '#000' },
+  mistake: { borderColor: C.warn, borderWidth: 1, borderRadius: 12, padding: 12, marginTop: 12, backgroundColor: '#2A1A14' },
   disclaimer: { color: C.dim, fontSize: 12, marginTop: 14, textAlign: 'center' },
 });
