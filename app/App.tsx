@@ -292,6 +292,7 @@ export default function App() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
           <Pressable onLongPress={() => setShowSettings((v) => !v)}>
+            <Text style={s.powered}>POWERED BY PAN 2 WORLD MODEL</Text>
             <Text style={s.brand}>Fix It All</Text>
           </Pressable>
           <Text style={s.tagline}>Send a photo. See the fix, step by step, on your own thing.</Text>
@@ -437,6 +438,7 @@ export default function App() {
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   scroll: { padding: 20, paddingBottom: 60 },
+  powered: { color: C.dim, fontSize: 11, fontWeight: '700', letterSpacing: 1.5, marginTop: 8 },
   brand: { color: C.accent, fontSize: 34, fontWeight: '800', letterSpacing: -0.5, marginTop: 8 },
   tagline: { color: C.dim, fontSize: 15, marginTop: 4, marginBottom: 18 },
   card: { backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: 14, padding: 14, marginTop: 12 },
