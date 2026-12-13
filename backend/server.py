@@ -10,6 +10,7 @@ import os
 import threading
 import uuid
 from pathlib import Path
+from typing import Optional
 from xml.sax.saxutils import escape
 
 import requests
@@ -52,7 +53,7 @@ def wa_send(to, body, media_rel=None):
 def whatsapp_events(to):
     def on_event(kind, d):
         if kind == "received" and d.get("portrait"):
-            wa_send(to, "Tip: landscape photos work best. I cropped the middle of yours.")
+            wa_send(to, "Tip: landscape photos work best. I kept all of yours and blurred the sides.")
         elif kind == "plan":
             if not d.get("safe", True):
                 wa_send(to, f"I'd rather not show this one. {d.get('refusal_reason') or ''}")
@@ -104,12 +105,21 @@ async def whatsapp(request: Request):
 # ---------- web fallback (also good for the big screen) ----------
 
 @app.post("/api/jobs")
-async def create_job(photo: UploadFile = File(...), problem: str = Form("")):
+async def create_job(photo: Optional[UploadFile] = File(None), photo_url: str = Form(""), problem: str = Form("")):
+    photo = photo if photo and photo.filename else None  # browsers send an empty part when no file is picked
+    if not photo and not photo_url.strip():
+        return JSONResponse({"error": "Send a photo or paste an image link."}, status_code=400)
     job_id = uuid.uuid4().hex[:10]
     job = pipeline.JOBS_DIR / job_id
     job.mkdir(parents=True, exist_ok=True)
-    path = job / f"photo{Path(photo.filename or 'x.jpg').suffix or '.jpg'}"
-    path.write_bytes(await photo.read())
+    if photo:
+        path = job / f"photo{Path(photo.filename or 'x.jpg').suffix or '.jpg'}"
+        path.write_bytes(await photo.read())
+    else:
+        try:
+            path = pipeline.fetch_photo(photo_url, job)
+        except Exception as e:
+            return JSONResponse({"error": f"Could not use that link. {e}"}, status_code=400)
     JOBS[job_id] = []
 
     def on_event(kind, d):

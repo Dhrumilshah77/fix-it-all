@@ -18,7 +18,9 @@ How the steps are chosen:
 Every job also gets a **"Don't do this"** clip: FastPAN2 branches from the same frame as the riskiest step and
 simulates the wrong way (rushed, forced) and what goes wrong. With Gemini, it names the specific mistake. Turn it off with `SHOW_MISTAKE=0`.
 
-The app shows the fix live on your own picture: the photo becomes the stage, and each step's clip plays in place as soon as FastPAN2 finishes it (every clip starts from your photo, or from the last frame of the step before). Every video prompt also tells FastPAN2 to keep the room, background, lighting and camera exactly as in the photo.
+The app shows the fix live on your own picture: the photo becomes the stage, and each step's clip plays in place as soon as FastPAN2 finishes it (every clip starts from your photo, or from the last frame of the step before). Every video prompt also tells FastPAN2 to keep the room, background, lighting and camera exactly as in the photo. FastPAN2 only makes 1248×704 video, so a portrait or square photo is not cropped: all of it sits in the middle of the frame, with a blurred copy filling the sides.
+
+Instead of a photo you can paste an image link, in the app or on the web page: a direct image link, a Google Images link, a `data:image/…` link, or a page link that has a preview image. The server downloads it; links to private or local addresses are refused.
 
 ## Run (3 terminals on the Mac)
 
@@ -40,5 +42,5 @@ The app shows the fix live on your own picture: the photo becomes the stage, and
 
 Long-press the "Fix It All" title in the app to change the server URL.
 On the iOS Simulator use `EXPO_PUBLIC_API_URL=http://127.0.0.1:8000` and `npx expo start --ios`.
-Tests (offline, no keys): `cd backend && python -m unittest test_planner`.
+Tests (offline, no keys): `cd backend && python -m unittest test_planner test_pipeline`.
 Optional: brew install ffmpeg (adds the all-steps-in-one video).

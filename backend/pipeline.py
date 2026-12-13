@@ -1,16 +1,23 @@
 """Photo + problem -> steps -> one FastPAN2 clip per step, chained by last frame."""
 from __future__ import annotations
 
+import base64
+import io
+import ipaddress
 import json
 import os
+import re
+import socket
 import shutil
 import subprocess
 import threading
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import parse_qs, urljoin, urlparse
 
-from PIL import Image, ImageOps
+import requests
+from PIL import Image, ImageFilter, ImageOps
 
 import planner
 import reactor
@@ -20,20 +27,84 @@ W, H = 1248, 704
 SHOW_MISTAKE = os.environ.get("SHOW_MISTAKE", "1") != "0"  # one extra "wrong way" clip per job
 
 
-def prep_image(src, dst) -> dict:
-    """Fix phone rotation, centre-crop to 16:9, resize to 1248x704."""
+MAX_PHOTO_BYTES = 15 * 1024 * 1024
+UA = {"User-Agent": "Mozilla/5.0 (compatible; FixItAll/1.0)", "Accept": "image/*,text/html;q=0.8"}
+
+
+def prep_image(src, dst, full=None) -> dict:
+    """Fit the whole photo into FastPAN2's fixed 1248x704 frame without cropping any of the scene:
+    the photo sits in the middle and a blurred, enlarged copy of it fills the sides (or top and bottom).
+    Also saves the upright full photo as a JPEG for the planner when `full` is given."""
     img = ImageOps.exif_transpose(Image.open(src)).convert("RGB")
+    if full:
+        img.save(full, quality=92)
     w, h = img.size
-    portrait = h > w
-    target = W / H
-    if w / h > target:
-        nw = int(h * target)
-        img = img.crop(((w - nw) // 2, 0, (w - nw) // 2 + nw, h))
+    padded = abs((w / h) / (W / H) - 1) > 0.03  # near 16:9 just fills the frame, losing at most a sliver
+    if not padded:
+        fit = ImageOps.fit(img, (W, H), Image.LANCZOS)
     else:
-        nh = int(w / target)
-        img = img.crop((0, (h - nh) // 2, w, (h - nh) // 2 + nh))
-    img.resize((W, H), Image.LANCZOS).save(dst)
-    return {"portrait": portrait}
+        scale = min(W / w, H / h)
+        fit = img.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.LANCZOS)
+        bg = ImageOps.fit(img, (W, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(28))
+        bg.paste(fit, ((W - fit.width) // 2, (H - fit.height) // 2))
+        fit = bg
+    fit.save(dst)
+    return {"portrait": h > w, "padded": padded, "small": max(w, h) < 640}
+
+
+def _public_url(url):
+    """Only http(s) links to public addresses, so a pasted link can't reach this machine or its network."""
+    u = urlparse(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError("Paste an http(s) image link.")
+    for info in socket.getaddrinfo(u.hostname, None):
+        if not ipaddress.ip_address(info[4][0]).is_global:
+            raise ValueError("That link points to a private address.")
+    return url
+
+
+def _unwrap(url):
+    """Google Images and Google redirect links carry the real image link in a query parameter."""
+    q = parse_qs(urlparse(url).query)
+    for key in ("imgurl", "mediaurl", "url", "q"):
+        if q.get(key) and q[key][0].startswith("http"):
+            return q[key][0]
+    return url
+
+
+def fetch_photo(url, dst_dir) -> Path:
+    """Download a pasted image link (direct image, Google Images link, data: URL, or a page with an og:image)."""
+    url = url.strip()
+    if url.startswith("data:image/"):
+        data = base64.b64decode(url.split(",", 1)[1])
+    else:
+        url, data = _unwrap(url), None
+        for _ in range(5):  # follow redirects and one og:image hop, checking every address
+            r = requests.get(_public_url(url), headers=UA, timeout=20, stream=True, allow_redirects=False)
+            if r.is_redirect:
+                url = urljoin(url, r.headers["location"])
+                continue
+            r.raise_for_status()
+            body = r.raw.read(MAX_PHOTO_BYTES + 1, decode_content=True)
+            if len(body) > MAX_PHOTO_BYTES:
+                raise ValueError("That image is larger than 15 MB.")
+            if r.headers.get("content-type", "").startswith("text/html"):
+                m = re.search(rb'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)', body)
+                if not m:
+                    raise ValueError("That link is a web page, not an image. Right-click the image and copy the image address.")
+                url = urljoin(url, m.group(1).decode().replace("&amp;", "&"))
+                continue
+            data = body
+            break
+        if data is None:
+            raise ValueError("Too many redirects for that link.")
+    try:
+        Image.open(io.BytesIO(data)).verify()
+    except Exception:
+        raise ValueError("That link is not an image.")
+    path = Path(dst_dir) / "photo.img"
+    path.write_bytes(data)
+    return path
 
 
 def stitch(videos, out) -> str | None:
@@ -67,10 +138,11 @@ def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42) 
     t0 = time.time()
 
     start = job / "start.png"
-    info = prep_image(photo, start)
+    full = job / "photo_full.jpg"
+    info = prep_image(photo, start, full)
     on_event("received", {"job_id": job_id, "start_rel": f"{job_id}/start.png", **info})
 
-    p = planner.make_plan(start, problem)
+    p = planner.make_plan(full, problem)  # the planner sees the whole photo, not the padded video frame
     (job / "plan.json").write_text(json.dumps(p, indent=2))
     on_event("plan", p)
     if not p.get("safe", True):

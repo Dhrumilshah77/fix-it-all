@@ -20,7 +20,7 @@ type Plan = {
   tools_needed?: string[]; steps: Step[];
 };
 type Result = { videos: string[]; before: string; after: string; seconds?: number };
-type Photo = { uri: string; mimeType?: string | null; width: number; height: number };
+type Photo = { uri: string; mimeType?: string | null; width: number; height: number; link?: string };
 
 const C = { bg: '#0E0F0C', card: '#1A1B17', line: '#2A2C25', text: '#F3F1EA', dim: '#9C9B92', accent: '#F2C14E', ok: '#4ED99B', warn: '#FF9B6A' };
 
@@ -122,6 +122,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(!DEFAULT_API);
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [problem, setProblem] = useState('');
+  const [link, setLink] = useState('');
   const [status, setStatus] = useState('');
   const [plan, setPlan] = useState<Plan | null>(null);
   const [busy, setBusy] = useState(false);
@@ -151,6 +152,14 @@ export default function App() {
     setPlan(null); setStatus(''); setElapsed(null); setResult(null); setStill(null); setDone(false);
   }
 
+  function applyLink() {
+    // A pasted image link (Google Images, a direct image or a data: URL); the server downloads it.
+    const url = link.trim();
+    if (!/^(https?:|data:image\/)/i.test(url)) { setError('Paste a link that starts with http, https or data:image.'); return; }
+    setError(''); setPhoto({ uri: url, width: 0, height: 0, link: url });
+    setPlan(null); setStatus(''); setElapsed(null); setResult(null); setStill(null); setDone(false);
+  }
+
   async function start() {
     if (!photo) return;
     if (!base) { setShowSettings(true); setError('Set the server URL first.'); return; }
@@ -160,10 +169,14 @@ export default function App() {
       // Expo's fetch takes a Blob, not React Native's { uri, name, type } object.
       // expo-file-system's File is a Blob that reads from the picked photo's uri.
       const form = new FormData();
-      form.append('photo', new File(photo.uri));
+      if (photo.link) form.append('photo_url', photo.link);
+      else form.append('photo', new File(photo.uri));
       form.append('problem', problem);
       const r = await fetch(`${base}/api/jobs`, { method: 'POST', body: form });
-      if (!r.ok) throw new Error(`Server said ${r.status}`);
+      if (!r.ok) {
+        const msg = await r.json().then((j) => j.error).catch(() => null);
+        setBusy(false); setStatus(''); setError(msg ?? `Server said ${r.status}`); return;
+      }
       const { job_id } = await r.json();
       poll(job_id, 0, null);
     } catch (e: any) {
@@ -213,7 +226,7 @@ export default function App() {
 
   function reset() {
     if (pollRef.current) clearTimeout(pollRef.current);
-    setPhoto(null); setPlan(null); setProblem(''); setStatus(''); setBusy(false); setError(''); setElapsed(null);
+    setPhoto(null); setLink(''); setPlan(null); setProblem(''); setStatus(''); setBusy(false); setError(''); setElapsed(null);
     setResult(null); setShowResult(false); setStill(null); setDone(false);
   }
 
@@ -246,8 +259,14 @@ export default function App() {
             <>
               {photo ? (
                 <View>
-                  <Image source={{ uri: photo.uri }} style={s.photo} resizeMode="cover" />
-                  {portrait && <Text style={s.hint}>Tip: landscape photos work best. The middle of this one will be used.</Text>}
+                  {photo.link ? (
+                    <View style={[s.photo, s.empty]}>
+                      <Text style={s.emptyText}>Image link added. The server downloads it when you tap Fix it.</Text>
+                      <Image source={{ uri: photo.uri }} style={[StyleSheet.absoluteFill, { borderRadius: 14 }]} resizeMode="cover" />
+                    </View>
+                  ) : <Image source={{ uri: photo.uri }} style={s.photo} resizeMode="cover" />}
+                  {portrait && <Text style={s.hint}>Tip: landscape photos work best. All of this one is kept, with blurred sides.</Text>}
+                  {!!photo.link && <Text style={s.hint} numberOfLines={1}>Using the pasted link</Text>}
                 </View>
               ) : (
                 <View style={[s.photo, s.empty]}><Text style={s.emptyText}>Take a landscape photo of the thing that's broken</Text></View>
@@ -256,6 +275,14 @@ export default function App() {
               <View style={s.row}>
                 <Pressable style={[s.btn, s.btnGhost]} onPress={() => pick(true)} disabled={busy}><Text style={s.btnGhostText}>Camera</Text></Pressable>
                 <Pressable style={[s.btn, s.btnGhost]} onPress={() => pick(false)} disabled={busy}><Text style={s.btnGhostText}>Photos</Text></Pressable>
+              </View>
+
+              <View style={s.row}>
+                <TextInput value={link} onChangeText={setLink} editable={!busy} placeholder="or paste an image link"
+                  placeholderTextColor={C.dim} autoCapitalize="none" autoCorrect={false} keyboardType="url"
+                  style={[s.input, { flex: 1 }]} />
+                <Pressable style={[s.btn, s.btnGhost, { flex: 0, paddingHorizontal: 18 }, !link.trim() && { opacity: 0.4 }]}
+                  onPress={applyLink} disabled={busy || !link.trim()}><Text style={s.btnGhostText}>Use</Text></Pressable>
               </View>
 
               <TextInput value={problem} onChangeText={setProblem} editable={!busy}
