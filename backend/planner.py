@@ -40,7 +40,17 @@ Rules for each step's "video_prompt" (the video model has NO memory of earlier s
   result. A 5-second clip has room for one or two beats only.
 - Say where a tool from an earlier step goes (set down out of frame) so it does not float or linger.
 - The camera stays where it is, same viewpoint. One continuous shot, no cuts.
-- Plain language, 25 to 60 words. No sound, no on-screen text, no faces.
+- Plain language, 25 to 60 words.
+
+Camera angle: the viewer must clearly see the part and the hands working on it, from the angle the person doing the job
+would look from. If that part is small or far away in the photo (under about a quarter of the frame, e.g. a chain on a
+whole bike, a valve at the bottom of a wheel, a hinge on a whole kitchen), make step 1 a "Get a close look" step with
+"camera": "move_in": no hands, the camera moves slowly to a close-up of that part from the working angle (say where:
+"down to knee height beside the crank", "around to the side of the wheel") and then holds still. Every later step has
+"camera": "still" and works in that close-up. If the photo already shows the part close up, all steps are "still".
+Also give "focus": [x0, y0, x1, y1], the box (fractions 0 to 1 of the photo's width and height, from the top left)
+around the part being fixed plus room for two hands, seen from the working angle; null when the whole photo is right.
+Keep faces out of the box. When the photo has enough pixels the video starts from that crop instead of moving in. No sound, no on-screen text, no faces.
 
 Also pick the ONE most common or most costly mistake people make on this fix, and the step where they make it.
 Its "video_prompt" follows the same rules, but the hands make that mistake and the realistic bad result is visible
@@ -48,8 +58,8 @@ Its "video_prompt" follows the same rules, but the hands make that mistake and t
 
 Return ONLY JSON, no prose, with this shape:
 {"mode": "auto", "object": "...", "problem": "...", "safe": true, "refusal_reason": null, "result": "one sentence: what it looks like when fixed",
- "tools_needed": ["..."],
- "steps": [{"title": "short title", "instruction": "one or two sentences for the user", "video_prompt": "...", "seconds": 5}],
+ "tools_needed": ["..."], "focus": null,
+ "steps": [{"title": "short title", "instruction": "one or two sentences for the user", "video_prompt": "...", "seconds": 5, "camera": "still"}],
  "mistake": {"step": 2, "title": "short: the mistake, e.g. Prying it with a knife", "why": "one sentence: what goes wrong", "video_prompt": "..."}}
 """
 
@@ -81,10 +91,18 @@ MISTAKE_PROMPT = ("Same scene, same viewpoint. A pair of hands tries to do this 
 
 # Appended to every FastPAN2 prompt: ask for real footage (the prompt guide's own example names a "realistic ...
 # footage" style) and keep the clip in the user's own photo.
-SCENE_LOCK = ("Realistic smartphone video of a real home repair, one continuous shot from a phone on a tripod that does "
-              "not move. Same room, background, light and colours as the starting picture. Real adult hands with natural "
-              "skin and five fingers, moving at a natural speed. Every object keeps its shape, size and material; nothing "
-              "appears, vanishes or turns into something else. Only the hands and the part being fixed move.")
+SCENE_LOCK = ("Realistic smartphone video of a real home repair, one continuous shot. Same room, background, light and "
+              "colours as the starting picture. Real adult hands with natural skin and five fingers, moving at a natural "
+              "speed. Every object keeps its shape, size and material; nothing appears, vanishes or turns into something "
+              "else.")
+CAMERA = {"still": "The phone is on a tripod that does not move. Only the hands and the part being fixed move.",
+          "move_in": "The camera moves slowly and smoothly, like a person leaning in for a closer look, then holds still. "
+                     "No hands yet."}
+
+
+def video_prompt(step) -> str:
+    """The text sent to FastPAN2 for one step: its action, the realism line, and its camera rule."""
+    return f'{step["video_prompt"]} {SCENE_LOCK} {CAMERA.get(step.get("camera"), CAMERA["still"])}'
 
 
 def _mime(path):
@@ -277,6 +295,8 @@ def add_mistake(p) -> dict:
         idx = min(max(int(m.get("step") or n), 1), n)
     except (TypeError, ValueError):
         idx = n
+    if p["steps"][idx - 1].get("camera") == "move_in" and idx < n:
+        idx += 1  # the wrong way starts from the close-up, not from the far-away photo
     action = (f"fix it ({p['problem']})" if p.get("mode") == "quick"
               else p["steps"][idx - 1]["instruction"].rstrip("."))
     p["mistake"] = {

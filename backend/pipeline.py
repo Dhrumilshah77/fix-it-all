@@ -52,6 +52,34 @@ def prep_image(src, dst, full=None) -> dict:
     return {"portrait": h > w, "padded": padded, "small": max(w, h) < 640}
 
 
+MIN_FOCUS_W = 700  # a crop narrower than this (in photo pixels) would look soft once scaled to 1248 wide
+
+
+def focus_crop(full, box, dst) -> bool:
+    """Start the video from the part being fixed: crop the upright photo to `box` ([x0, y0, x1, y1] as fractions),
+    widened to 16:9 around its centre and kept inside the photo. False when the crop has too few pixels."""
+    img = Image.open(full)
+    w, h = img.size
+    try:
+        x0, y0, x1, y1 = (min(max(float(v), 0.0), 1.0) for v in box)
+    except (TypeError, ValueError):
+        return False
+    if x1 <= x0 or y1 <= y0:
+        return False
+    cw, ch = (x1 - x0) * w, (y1 - y0) * h
+    cw, ch = max(cw, ch * W / H), max(ch, cw * H / W)  # widen to 16:9
+    if cw > w:
+        cw, ch = w, w * H / W
+    if ch > h:
+        cw, ch = h * W / H, h
+    if cw < MIN_FOCUS_W:
+        return False
+    cx = min(max((x0 + x1) / 2 * w, cw / 2), w - cw / 2)
+    cy = min(max((y0 + y1) / 2 * h, ch / 2), h - ch / 2)
+    img.crop((round(cx - cw / 2), round(cy - ch / 2), round(cx + cw / 2), round(cy + ch / 2))).resize((W, H), Image.LANCZOS).save(dst)
+    return True
+
+
 def _public_url(url):
     """Only http(s) links to public addresses, so a pasted link can't reach this machine or its network."""
     u = urlparse(url)
@@ -149,7 +177,7 @@ def _render_mistake(mistake, job, frame, seed, job_id, on_event, out):
     """Render the wrong way to do one step. A failure here never fails the job."""
     on_event("mistake_started", {"step": mistake["step"], "title": mistake["title"]})
     try:
-        reactor.render(f'{mistake["video_prompt"]} {planner.SCENE_LOCK}', job / "mistake", seconds=mistake["seconds"],
+        reactor.render(planner.video_prompt(mistake), job / "mistake", seconds=mistake["seconds"],
                        seed=seed + 100, start_image=frame)
         out["rel"] = f"{job_id}/mistake/output.mp4"
         on_event("mistake", {**mistake, "rel": out["rel"]})
@@ -183,6 +211,13 @@ def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42, 
     on_event("received", {"job_id": job_id, "start_rel": f"{job_id}/start.png", **info})
 
     p = plan or planner.make_plan(full, problem)  # the planner sees the whole photo, not the padded video frame
+    if p.get("focus") and p.get("steps") and focus_crop(full, p["focus"], start):
+        # The video now opens close on the part being fixed, so a "move in" first step is no longer needed.
+        if p["steps"][0].get("camera") == "move_in" and len(p["steps"]) > 1:
+            p["steps"].pop(0)
+            if p.get("mistake"):
+                p["mistake"]["step"] = max(1, p["mistake"]["step"] - 1)
+        on_event("received", {"job_id": job_id, "start_rel": f"{job_id}/start.png?focus=1", **info})
     (job / "plan.json").write_text(json.dumps(p, indent=2))
     on_event("plan", p)
     if not p.get("safe", True):
@@ -198,7 +233,7 @@ def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42, 
                                               args=(mistake, job, frame, seed, job_id, on_event, mistake_out))
             mistake_thread.start()
         on_event("step_started", {"index": i, "total": len(p["steps"]), "step": step})
-        r = reactor.render(f'{step["video_prompt"]} {planner.SCENE_LOCK}', job / f"step{i}", seconds=step["seconds"],
+        r = reactor.render(planner.video_prompt(step), job / f"step{i}", seconds=step["seconds"],
                            seed=seed + i, start_image=frame)
         frame = Path(r["last_frame"])
         clips.append(r["video"])

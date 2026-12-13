@@ -85,6 +85,18 @@ class MakePlan(unittest.TestCase):
              mock.patch.dict(planner.PROVIDERS, {"gemini": ("GEMINI_API_KEY", mock.Mock(return_value='{"diy_ok": false}'))}):
             self.assertIsNone(planner.savings("photo.png", {"safe": True, "steps": [{"title": "a"}]}))
 
+    def test_camera_rule_follows_the_step(self):
+        move = planner.video_prompt({"video_prompt": "Move in to the crank.", "camera": "move_in"})
+        still = planner.video_prompt({"video_prompt": "Hands lift the chain."})
+        self.assertIn(planner.CAMERA["move_in"], move)
+        self.assertIn(planner.CAMERA["still"], still)
+        self.assertTrue(still.startswith("Hands lift the chain.") and planner.SCENE_LOCK in still)
+
+    def test_mistake_never_starts_from_the_camera_move(self):
+        steps = [{"instruction": "Look closer.", "camera": "move_in"}, {"instruction": "Lift the chain."}]
+        p = planner.add_mistake({"safe": True, "steps": steps, "mistake": {"step": 1}})
+        self.assertEqual(p["mistake"]["step"], 2)
+
     def test_mistake_step_is_clamped(self):
         p = planner.add_mistake({"safe": True, "steps": [{"instruction": "Do a."}], "mistake": {"step": 9}})
         self.assertEqual(p["mistake"]["step"], 1)

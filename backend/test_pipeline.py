@@ -66,6 +66,17 @@ class PhotoLinks(unittest.TestCase):
                 pipeline.fetch_photo(url, tempfile.mkdtemp())
 
 
+class FocusCrop(unittest.TestCase):
+    def test_crop_is_16_9_and_refuses_too_few_pixels(self):
+        d = Path(tempfile.mkdtemp())
+        Image.new("RGB", (3024, 4032), "white").save(d / "big.jpg")
+        self.assertTrue(pipeline.focus_crop(d / "big.jpg", [0.33, 0.48, 0.77, 0.72], d / "out.png"))
+        self.assertEqual(Image.open(d / "out.png").size, (pipeline.W, pipeline.H))
+        Image.new("RGB", (800, 600), "white").save(d / "small.jpg")
+        self.assertFalse(pipeline.focus_crop(d / "small.jpg", [0.4, 0.4, 0.6, 0.6], d / "out2.png"))
+        self.assertFalse(pipeline.focus_crop(d / "big.jpg", [0.5, 0.5, 0.4, 0.4], d / "out3.png"))
+
+
 class SavedEvents(unittest.TestCase):
     def test_saved_job_replays_like_a_live_one(self):
         jobs = Path(tempfile.mkdtemp())
