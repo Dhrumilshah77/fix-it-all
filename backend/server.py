@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -129,12 +130,34 @@ async def create_job(photo: Optional[UploadFile] = File(None), photo_url: str = 
 
     def work():
         try:
+            saved = replay_for(path)
+            if saved:
+                for delay, ev in pipeline.paced(pipeline.saved_events(saved), REPLAY_SECONDS):
+                    time.sleep(delay)
+                    JOBS[job_id].append(ev)
+                return
             pipeline.run(path, problem, on_event=on_event, job_id=job_id)
         except Exception as e:
             JOBS[job_id].append({"kind": "error", "data": {"message": str(e)}})
 
     threading.Thread(target=work, daemon=True).start()
     return {"job_id": job_id}
+
+
+REPLAYS = Path(__file__).parent / "replays.json"  # saved jobs to replay for a matching photo: [{title, job}]
+REPLAY_SECONDS = float(os.environ.get("REPLAY_SECONDS", "0") or 0)  # 0 turns replays off
+
+
+def replay_for(path) -> Optional[str]:
+    """For a demo: if replays are on and the upload looks like a saved job's photo, return that job's id."""
+    if REPLAY_SECONDS <= 0 or not REPLAYS.exists():
+        return None
+    for r in json.loads(REPLAYS.read_text()):
+        photos = sorted((pipeline.JOBS_DIR / r["job"]).glob("photo*"))
+        if photos and pipeline.same_photo(path, photos[0]):
+            print(f"[replay] {path.name} looks like {r['job']} ({r.get('title', '')}); replaying over {REPLAY_SECONDS:g}s")
+            return r["job"]
+    return None
 
 
 @app.get("/api/jobs/{job_id}")

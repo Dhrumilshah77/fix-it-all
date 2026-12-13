@@ -77,6 +77,26 @@ class FocusCrop(unittest.TestCase):
         self.assertFalse(pipeline.focus_crop(d / "big.jpg", [0.5, 0.5, 0.4, 0.4], d / "out3.png"))
 
 
+class Replay(unittest.TestCase):
+    def test_a_resaved_copy_matches_and_another_photo_does_not(self):
+        d = Path(tempfile.mkdtemp())
+        im = Image.new("RGB", (1200, 800), "white")
+        im.paste(Image.new("RGB", (500, 300), "black"), (100, 100))
+        im.save(d / "a.png")
+        im.resize((600, 400)).save(d / "a_small.jpg", quality=60)
+        Image.new("RGB", (1200, 800), "black").save(d / "b.png")
+        self.assertTrue(pipeline.same_photo(d / "a.png", d / "a_small.jpg"))
+        self.assertFalse(pipeline.same_photo(d / "a.png", d / "b.png"))
+
+    def test_paced_adds_step_started_and_spreads_the_time(self):
+        evs = [{"kind": "received", "data": {}}, {"kind": "plan", "data": {}},
+               {"kind": "clip", "data": {"index": 1, "total": 1, "step": {"title": "x"}}}, {"kind": "done", "data": {}}]
+        out = pipeline.paced(evs, 15)
+        self.assertEqual([e["kind"] for _, e in out], ["received", "plan", "step_started", "clip", "done"])
+        self.assertEqual(out[0][0], 0)
+        self.assertAlmostEqual(sum(t for t, _ in out), 15)
+
+
 class SavedEvents(unittest.TestCase):
     def test_saved_job_replays_like_a_live_one(self):
         jobs = Path(tempfile.mkdtemp())

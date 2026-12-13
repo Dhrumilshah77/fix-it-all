@@ -162,6 +162,30 @@ def saved_events(job_id) -> list:
     return events
 
 
+def look(path, n=16) -> int:
+    """Average hash of a photo. It survives resizing and re-compression, so a copy saved by a phone still matches."""
+    im = ImageOps.exif_transpose(Image.open(path)).convert("L").resize((n, n))
+    px = list(im.getdata())
+    avg = sum(px) / len(px)
+    return sum(1 << i for i, v in enumerate(px) if v > avg)
+
+
+def same_photo(a, b, max_diff=20) -> bool:
+    return bin(look(a) ^ look(b)).count("1") <= max_diff
+
+
+def paced(events, seconds) -> list:
+    """Spread a saved job's events over `seconds` as (delay, event) pairs, with step_started before each clip."""
+    out = []
+    for ev in events:
+        if ev["kind"] == "clip":
+            d = ev["data"]
+            out.append({"kind": "step_started", "data": {"index": d["index"], "total": d["total"], "step": d["step"]}})
+        out.append(ev)
+    gap = seconds / max(1, len(out) - 1)
+    return [(0 if i == 0 else gap, ev) for i, ev in enumerate(out)]
+
+
 def stitch(videos, out) -> str | None:
     if not shutil.which("ffmpeg") or not videos:
         return None
