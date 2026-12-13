@@ -170,7 +170,8 @@ def _add_savings(photo, p, job, on_event):
         on_event("savings", s)
 
 
-def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42) -> dict:
+def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42, plan=None) -> dict:
+    """plan: reuse a saved plan instead of asking the planner (to re-render a job with new prompt rules)."""
     job_id = job_id or uuid.uuid4().hex[:10]
     job = JOBS_DIR / job_id
     job.mkdir(parents=True, exist_ok=True)
@@ -181,7 +182,7 @@ def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42) 
     info = prep_image(photo, start, full)
     on_event("received", {"job_id": job_id, "start_rel": f"{job_id}/start.png", **info})
 
-    p = planner.make_plan(full, problem)  # the planner sees the whole photo, not the padded video frame
+    p = plan or planner.make_plan(full, problem)  # the planner sees the whole photo, not the padded video frame
     (job / "plan.json").write_text(json.dumps(p, indent=2))
     on_event("plan", p)
     if not p.get("safe", True):

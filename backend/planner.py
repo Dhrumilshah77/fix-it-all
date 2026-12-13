@@ -34,11 +34,13 @@ work, roofs or high ladders, mold remediation, chemicals that should not be mixe
 safe=false if the photo does not show a fixable object. In those cases say who to call instead.
 
 Rules for each step's "video_prompt" (the video model has NO memory of earlier steps, so each prompt must stand alone):
-- Describe the scene as it looks in the photo (the object, its color/material, the surroundings) in one sentence.
-- Then describe ONE physical action done by a pair of hands, in order, with a clear visible result.
-- The camera stays where it is, same viewpoint as the photo. One continuous shot, no cuts.
-- Plain language, 40 to 90 words. No sound, no on-screen text, no faces.
-- Only show actions that a hand can do in about 5 seconds. Split longer actions into more steps.
+- The video model already sees the starting picture, so do NOT describe the scene. Name the part being fixed in a few
+  words (e.g. "the chrome P-trap under the sink") and say what happens next.
+- ONE or two physical beats done by an adult's bare hands, at a calm, natural pace, in order, ending in a clear visible
+  result. A 5-second clip has room for one or two beats only.
+- Say where a tool from an earlier step goes (set down out of frame) so it does not float or linger.
+- The camera stays where it is, same viewpoint. One continuous shot, no cuts.
+- Plain language, 25 to 60 words. No sound, no on-screen text, no faces.
 
 Also pick the ONE most common or most costly mistake people make on this fix, and the step where they make it.
 Its "video_prompt" follows the same rules, but the hands make that mistake and the realistic bad result is visible
@@ -77,9 +79,12 @@ MISTAKE_PROMPT = ("Same scene, same viewpoint. A pair of hands tries to do this 
                   "One continuous shot.")
 
 
-# Appended to every FastPAN2 prompt so the clip stays in the user's own photo.
-SCENE_LOCK = ("Keep the starting image exactly as it is: the same room, background, lighting, objects and camera "
-              "position. Only the hands and the part being fixed move.")
+# Appended to every FastPAN2 prompt: ask for real footage (the prompt guide's own example names a "realistic ...
+# footage" style) and keep the clip in the user's own photo.
+SCENE_LOCK = ("Realistic smartphone video of a real home repair, one continuous shot from a phone on a tripod that does "
+              "not move. Same room, background, light and colours as the starting picture. Real adult hands with natural "
+              "skin and five fingers, moving at a natural speed. Every object keeps its shape, size and material; nothing "
+              "appears, vanishes or turns into something else. Only the hands and the part being fixed move.")
 
 
 def _mime(path):
