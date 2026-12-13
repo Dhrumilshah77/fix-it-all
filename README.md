@@ -36,4 +36,6 @@ simulates the wrong way (rushed, forced) and what goes wrong. With Gemini, it na
                              # if the venue Wi-Fi blocks it: npx expo start --tunnel
 
 Long-press the "Fix It All" title in the app to change the server URL.
+On the iOS Simulator use `EXPO_PUBLIC_API_URL=http://127.0.0.1:8000` and `npx expo start --ios`.
+Tests (offline, no keys): `cd backend && python -m unittest test_planner`.
 Optional: brew install ffmpeg (adds the all-steps-in-one video).

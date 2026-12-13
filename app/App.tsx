@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from 'react-native';
 import {
-  ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, SafeAreaView,
+  ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable,
   ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { File } from 'expo-file-system';
 import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -77,10 +79,10 @@ export default function App() {
 
   async function pick(fromCamera: boolean) {
     setError('');
-    const perm = fromCamera
-      ? await ImagePicker.requestCameraPermissionsAsync()
-      : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) { setError('Permission needed to get a photo.'); return; }
+    if (fromCamera) {  // the photo library picker needs no permission on iOS
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) { setError('Camera permission is needed to take a photo.'); return; }
+    }
     const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8 };
     const res = fromCamera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
     if (res.canceled) return;
@@ -95,9 +97,10 @@ export default function App() {
     setBusy(true); setError(''); setPlan(null); setElapsed(null); setResult(null);
     setStatus('Looking at your photo...');
     try {
+      // Expo's fetch takes a Blob, not React Native's { uri, name, type } object.
+      // expo-file-system's File is a Blob that reads from the picked photo's uri.
       const form = new FormData();
-      const type = photo.mimeType ?? 'image/jpeg';
-      form.append('photo', { uri: photo.uri, name: type.includes('png') ? 'photo.png' : 'photo.jpg', type } as any);
+      form.append('photo', new File(photo.uri));
       form.append('problem', problem);
       const r = await fetch(`${base}/api/jobs`, { method: 'POST', body: form });
       if (!r.ok) throw new Error(`Server said ${r.status}`);
@@ -156,6 +159,7 @@ export default function App() {
   const portrait = photo ? photo.height > photo.width : false;
 
   return (
+    <SafeAreaProvider>
     <SafeAreaView style={s.root}>
       <StatusBar style="light" />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -266,6 +270,7 @@ export default function App() {
         )}
       </Modal>
     </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 

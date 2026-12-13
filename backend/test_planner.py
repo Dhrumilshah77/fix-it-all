@@ -1,0 +1,57 @@
+"""Offline checks for planner routing. Run from backend/: python -m unittest test_planner"""
+import os
+import unittest
+from unittest import mock
+
+import planner
+
+
+class SplitSteps(unittest.TestCase):
+    def test_splits(self):
+        cases = {
+            "take the trap off, clean it, put it back": 3,
+            "take the trap off, clean it, then put it back": 3,
+            "pick the chain up, hook it on the back gear, then onto the front ring, turn the pedal": 4,
+            "unscrew it then pull it out": 2,
+            "1. open 2. clean 3. close": 3,
+            "open it; clean it": 2,
+            "line one\nline two\nline three": 3,
+            "the lid is stuck": 1,
+            "it sparked, fix it": 1,
+        }
+        for text, n in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(len(planner._split_steps(text)), n, planner._split_steps(text))
+
+    def test_caps_at_five(self):
+        self.assertEqual(len(planner._split_steps("\n".join(f"step {i}" for i in range(9)))), 5)
+
+
+class MakePlan(unittest.TestCase):
+    def test_typed_steps_skip_the_llm(self):
+        with mock.patch.object(planner, "plan") as llm:
+            p = planner.make_plan("photo.png", "take the trap off, clean it, put it back")
+        llm.assert_not_called()
+        self.assertEqual(p["mode"], "user_steps")
+        self.assertEqual([s["title"] for s in p["steps"]], ["Take the trap off", "Clean it", "Put it back"])
+        self.assertEqual(p["mistake"]["step"], 3)
+
+    def test_no_key_gives_quick_mode(self):
+        with mock.patch.dict(os.environ, {"LLM_PROVIDER": "gemini", "GEMINI_API_KEY": ""}):
+            p = planner.make_plan("photo.png", "the lid is stuck")
+        self.assertEqual(p["mode"], "quick")
+        self.assertEqual(len(p["steps"]), 1)
+        self.assertIn("the lid is stuck", p["mistake"]["video_prompt"])
+
+    def test_unsafe_typed_steps_are_refused(self):
+        p = planner.make_plan("photo.png", "open the breaker panel, swap the wire, reset it")
+        self.assertFalse(p["safe"])
+        self.assertNotIn("mistake", p)
+
+    def test_mistake_step_is_clamped(self):
+        p = planner.add_mistake({"safe": True, "steps": [{"instruction": "Do a."}], "mistake": {"step": 9}})
+        self.assertEqual(p["mistake"]["step"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

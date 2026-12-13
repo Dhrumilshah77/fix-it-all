@@ -127,8 +127,8 @@ def _split_steps(text):
     lines = [l for l in re.split(r"\n+", text) if l.strip()]
     if len(lines) == 1:
         lines = [l for l in re.split(r"\s*(?:\d+[.)]\s+|;\s*|,?\s+then\s+)", text, flags=re.I) if l and l.strip()]
-    if len(lines) == 1 and text.count(",") >= 2:  # "take the trap off, clean it, put it back"
-        lines = [l for l in re.split(r",\s*(?:and\s+)?", text) if l.strip()]
+    if len(lines) <= 2 and text.count(",") >= 2:  # "take the trap off, clean it, then put it back"
+        lines = [p for l in lines for p in re.split(r",\s*(?:and\s+)?(?:then\s+)?", l, flags=re.I) if p.strip()]
     clean = [re.sub(r"^\s*(?:\d+[.)]|[-*•])\s*", "", l).strip().rstrip(".") for l in lines]
     return [c for c in clean if c][:5]
 

@@ -12,6 +12,7 @@ import requests
 
 BASE = "https://api.reactor.inc"
 MODEL = "reactor/fast-pan2"
+CREATE_RETRIES = 8
 
 
 def _headers():
@@ -51,7 +52,23 @@ def submit(prompt, seconds=5, seed=1000, starting_frame=None, prompt_mode="rewri
     }
     if starting_frame:
         body["input"]["starting_frame"] = starting_frame
-    r = requests.post(f"{BASE}/generations", headers=_headers(), json=body, timeout=60)
+    # 429 = quota (3 back-to-back, then ~1 per 6 s) or no capacity yet: wait Retry-After, else back off.
+    # docs.reactor.inc/resources/rate-limits
+    delay = 2.0
+    for attempt in range(CREATE_RETRIES + 1):
+        r = requests.post(f"{BASE}/generations", headers=_headers(), json=body, timeout=60)
+        if r.status_code not in (429, 503) or attempt == CREATE_RETRIES:
+            break
+        retry_after = r.headers.get("Retry-After")
+        if not retry_after:
+            try:
+                retry_after = r.json().get("retry_after_seconds")
+            except ValueError:
+                retry_after = None
+        wait = float(retry_after or delay)
+        print(f"[reactor] {r.status_code} on create, retrying in {wait:.0f}s")
+        time.sleep(max(wait, 1.0))
+        delay = min(delay * 2, 30)
     if not r.ok:
         raise RuntimeError(f"Create {r.status_code}: {r.text}")
     gen = r.json()
