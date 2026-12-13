@@ -1,0 +1,150 @@
+"""Looks at the user's photo + problem and writes repair steps, plus one
+standalone FastPAN2 prompt per step.
+
+The LLM decides WHAT to do (correctness). FastPAN2 only illustrates it.
+Providers: Gemini (free tier, default) or Anthropic. Set LLM_PROVIDER in .env.
+"""
+import base64
+import json
+import os
+import re
+from pathlib import Path
+
+import requests
+
+SYSTEM = """You are Fix It All, a careful home-repair helper. The user sends ONE photo of a real object and a message.
+Write the fix as 3 to 5 short steps, and for each step write a prompt for a video model that will
+animate that step starting from the user's own photo (step 1) or from the last frame of the previous step's video.
+
+Two modes. Decide from the user's message and set "mode":
+- "user_steps": the user says HOW to fix it (a method, a sequence, specific actions). Follow THEIR method and THEIR order.
+  Split it into steps; do not swap in a different method. You may add a short safety note to an instruction.
+  If their method is unsafe or will clearly not work, set safe=false and explain why in refusal_reason.
+- "auto": the user only says what is wrong, says "fix it", or says nothing. Work out the correct fix yourself.
+
+The LAST step must end with the object visibly fixed and working (water drains, lid off, chain on and pedals turn),
+so the final frame shows the result.
+
+Safety first. Set "safe": false and explain in "refusal_reason" when the fix involves: gas lines or gas appliances,
+household electrical wiring or breaker panels, anything above 50V, car brakes, airbags, fuel systems, structural
+work, roofs or high ladders, mold remediation, chemicals that should not be mixed, or medical issues. Also set
+safe=false if the photo does not show a fixable object. In those cases say who to call instead.
+
+Rules for each step's "video_prompt" (the video model has NO memory of earlier steps, so each prompt must stand alone):
+- Describe the scene as it looks in the photo (the object, its color/material, the surroundings) in one sentence.
+- Then describe ONE physical action done by a pair of hands, in order, with a clear visible result.
+- The camera stays where it is, same viewpoint as the photo. One continuous shot, no cuts.
+- Plain language, 40 to 90 words. No sound, no on-screen text, no faces.
+- Only show actions that a hand can do in about 5 seconds. Split longer actions into more steps.
+
+Return ONLY JSON, no prose, with this shape:
+{"mode": "auto", "object": "...", "problem": "...", "safe": true, "refusal_reason": null, "result": "one sentence: what it looks like when fixed",
+ "tools_needed": ["..."],
+ "steps": [{"title": "short title", "instruction": "one or two sentences for the user", "video_prompt": "...", "seconds": 5}]}
+"""
+
+
+def _mime(path):
+    return "image/png" if Path(path).suffix.lower() == ".png" else "image/jpeg"
+
+
+def _b64(path):
+    return base64.b64encode(Path(path).read_bytes()).decode()
+
+
+def _extract_json(text):
+    m = re.search(r"\{.*\}", text.strip(), re.S)
+    if not m:
+        raise ValueError(f"No JSON in planner reply: {text[:300]}")
+    return json.loads(m.group(0))
+
+
+def _user_text(problem):
+    return f"User message: {problem.strip() if problem and problem.strip() else 'Fix it.'}"
+
+
+def _gemini(photo, problem):
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY is not set (free key: aistudio.google.com/apikey)")
+    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+    body = {
+        "systemInstruction": {"parts": [{"text": SYSTEM}]},
+        "contents": [{"role": "user", "parts": [
+            {"inline_data": {"mime_type": _mime(photo), "data": _b64(photo)}},
+            {"text": _user_text(problem)},
+        ]}],
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.4},
+    }
+    r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                      params={"key": key}, json=body, timeout=120)
+    if not r.ok:
+        raise RuntimeError(f"Gemini {r.status_code}: {r.text[:500]}")
+    parts = r.json()["candidates"][0]["content"]["parts"]
+    return "".join(p.get("text", "") for p in parts)
+
+
+def _anthropic(photo, problem):
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        raise RuntimeError("ANTHROPIC_API_KEY is not set")
+    body = {
+        "model": os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
+        "max_tokens": 2000, "system": SYSTEM,
+        "messages": [{"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": _mime(photo), "data": _b64(photo)}},
+            {"type": "text", "text": _user_text(problem)},
+        ]}],
+    }
+    r = requests.post("https://api.anthropic.com/v1/messages", json=body, timeout=120, headers={
+        "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
+    if not r.ok:
+        raise RuntimeError(f"Anthropic {r.status_code}: {r.text[:500]}")
+    return "".join(b.get("text", "") for b in r.json()["content"] if b["type"] == "text")
+
+
+UNSAFE = ["gas", "breaker", "wiring", "wire nut", "outlet", "electrical panel", "live wire", "volt", "brake",
+          "airbag", "fuel", "propane", "furnace", "water heater", "roof", "asbestos", "mold", "bleach and ammonia"]
+
+
+def _split_steps(text):
+    """User's own steps: one per line, or '1. ... 2. ...', or 'a, then b'."""
+    text = (text or "").strip()
+    lines = [l for l in re.split(r"\n+", text) if l.strip()]
+    if len(lines) == 1:
+        lines = [l for l in re.split(r"\s*(?:\d+[.)]\s+|;\s*|,?\s+then\s+)", text, flags=re.I) if l and l.strip()]
+    clean = [re.sub(r"^\s*(?:\d+[.)]|[-*•])\s*", "", l).strip().rstrip(".") for l in lines]
+    return [c for c in clean if c][:5]
+
+
+def from_user_steps(problem, steps_text) -> dict:
+    """Follow the user's own fix exactly. No LLM: FastPAN2's rewriter reads the scene from the photo."""
+    steps = _split_steps(steps_text)
+    blob = f"{problem} {steps_text}".lower()
+    hit = next((w for w in UNSAFE if re.search(rf"\b{re.escape(w)}", blob)), None)
+    if hit:
+        return {"object": "", "problem": problem, "safe": False, "steps": [],
+                "refusal_reason": f"This involves '{hit}', which is a job for a licensed pro. Fix It All won't show it."}
+    out = []
+    for s in steps:
+        action = s[0].upper() + s[1:]
+        out.append({
+            "title": " ".join(s.split()[:5]),
+            "instruction": action + ".",
+            "seconds": 5,
+            "video_prompt": (f"Fixing this: {problem or 'the object in view'}. A pair of hands, clearly visible, does this: "
+                             f"{action}. The result of the action is visible at the end. Everything else in the scene stays "
+                             f"the same. The camera stays where it is, same viewpoint. One continuous shot."),
+        })
+    return {"object": "Your fix", "problem": problem, "safe": bool(out), "tools_needed": [], "steps": out,
+            "refusal_reason": None if out else "I couldn't find any steps. Put one step per line.", "mode": "user_steps"}
+
+
+def plan(photo_path, problem_text) -> dict:
+    provider = os.environ.get("LLM_PROVIDER", "gemini").lower()
+    text = (_anthropic if provider == "anthropic" else _gemini)(photo_path, problem_text)
+    p = _extract_json(text)
+    for s in p.get("steps", []):
+        s["seconds"] = max(5, min(int(s.get("seconds", 5) or 5), 10))
+    p["steps"] = p.get("steps", [])[:5]
+    return p

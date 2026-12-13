@@ -1,0 +1,132 @@
+"""WhatsApp bot (Twilio) + a web fallback page, both on the same pipeline.
+
+Run:  uvicorn server:app --port 8000
+Then expose it publicly (ngrok http 8000 / cloudflared) and set PUBLIC_BASE_URL in .env.
+Twilio sandbox "When a message comes in" -> {PUBLIC_BASE_URL}/whatsapp  (HTTP POST)
+"""
+import os
+import threading
+import uuid
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+import requests
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+load_dotenv(Path(__file__).parent / ".env")
+import pipeline  # noqa: E402
+
+pipeline.JOBS_DIR.mkdir(exist_ok=True)
+app = FastAPI(title="Fix It All")
+app.mount("/media", StaticFiles(directory=pipeline.JOBS_DIR), name="media")
+
+SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
+TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
+WA_FROM = os.environ.get("TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886")  # Twilio sandbox number
+JOBS: dict[str, list] = {}  # job_id -> list of events (for the web page)
+
+
+def base_url():
+    return os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
+
+
+def twiml(text):
+    return Response(f"<Response><Message>{escape(text)}</Message></Response>", media_type="application/xml")
+
+
+def wa_send(to, body, media_rel=None):
+    data = {"From": WA_FROM, "To": to, "Body": body[:1500]}
+    if media_rel:
+        data["MediaUrl"] = f"{base_url()}/media/{media_rel}"
+    r = requests.post(f"https://api.twilio.com/2010-04-01/Accounts/{SID}/Messages.json",
+                      data=data, auth=(SID, TOKEN), timeout=30)
+    if not r.ok:
+        print("[twilio] send failed:", r.status_code, r.text[:300])
+
+
+def whatsapp_events(to):
+    def on_event(kind, d):
+        if kind == "received" and d.get("portrait"):
+            wa_send(to, "Tip: landscape photos work best. I cropped the middle of yours.")
+        elif kind == "plan":
+            if not d.get("safe", True):
+                wa_send(to, f"I'd rather not show this one. {d.get('refusal_reason') or ''}")
+                return
+            lines = [f"*{d.get('object', 'Your item')}*: {d.get('problem', '')}"]
+            if d.get("tools_needed"):
+                lines.append("You'll need: " + ", ".join(d["tools_needed"]))
+            lines += [f"{i}. {s['title']}: {s['instruction']}" for i, s in enumerate(d["steps"], 1)]
+            lines.append("Making a video for each step on YOUR photo. First one in about a minute.")
+            wa_send(to, "\n".join(lines))
+        elif kind == "clip":
+            s = d["step"]
+            wa_send(to, f"Step {d['index']}/{d['total']}: {s['title']}\n{s['instruction']}", d["rel"])
+        elif kind == "done" and d.get("full_rel"):
+            wa_send(to, "All steps in one video. Videos are illustrations: follow the written steps.", d["full_rel"])
+    return on_event
+
+
+def run_whatsapp_job(to, media_url, media_type, text):
+    job_id = uuid.uuid4().hex[:10]
+    job = pipeline.JOBS_DIR / job_id
+    job.mkdir(parents=True, exist_ok=True)
+    ext = ".png" if "png" in (media_type or "") else ".jpg"
+    photo = job / f"photo{ext}"
+    try:
+        r = requests.get(media_url, auth=(SID, TOKEN), timeout=60)
+        r.raise_for_status()
+        photo.write_bytes(r.content)
+        pipeline.run(photo, text, on_event=whatsapp_events(to), job_id=job_id)
+    except Exception as e:  # tell the user instead of going silent
+        print("[job] error:", repr(e))
+        wa_send(to, "Something went wrong making your videos. Please try again in a minute.")
+
+
+@app.post("/whatsapp")
+async def whatsapp(request: Request):
+    f = await request.form()
+    sender, text = f.get("From", ""), (f.get("Body") or "").strip()
+    if int(f.get("NumMedia", 0) or 0) == 0:
+        return twiml("Hi! Send me a photo of the thing that's broken, with a short note like "
+                     "'sink drains slowly' or 'bike chain fell off'. I'll show you how to fix it, step by step, on your own photo.")
+    threading.Thread(target=run_whatsapp_job, daemon=True,
+                     args=(sender, f.get("MediaUrl0"), f.get("MediaContentType0"), text)).start()
+    return twiml("Got it. Looking at your photo and working out the fix...")
+
+
+# ---------- web fallback (also good for the big screen) ----------
+
+@app.post("/api/jobs")
+async def create_job(photo: UploadFile = File(...), problem: str = Form("")):
+    job_id = uuid.uuid4().hex[:10]
+    job = pipeline.JOBS_DIR / job_id
+    job.mkdir(parents=True, exist_ok=True)
+    path = job / f"photo{Path(photo.filename or 'x.jpg').suffix or '.jpg'}"
+    path.write_bytes(await photo.read())
+    JOBS[job_id] = []
+
+    def on_event(kind, d):
+        d = {k: v for k, v in d.items() if k not in ("clips",)}
+        JOBS[job_id].append({"kind": kind, "data": d})
+
+    def work():
+        try:
+            pipeline.run(path, problem, on_event=on_event, job_id=job_id)
+        except Exception as e:
+            JOBS[job_id].append({"kind": "error", "data": {"message": str(e)}})
+
+    threading.Thread(target=work, daemon=True).start()
+    return {"job_id": job_id}
+
+
+@app.get("/api/jobs/{job_id}")
+def job_status(job_id: str):
+    return JSONResponse({"events": JOBS.get(job_id, [])})
+
+
+@app.get("/", response_class=HTMLResponse)
+def home():
+    return (Path(__file__).parent / "index.html").read_text()

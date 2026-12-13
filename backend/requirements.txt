@@ -1,0 +1,6 @@
+requests
+pillow
+python-dotenv
+fastapi
+uvicorn
+python-multipart

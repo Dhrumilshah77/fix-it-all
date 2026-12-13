@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fix It All</title>
+<style>
+ body{font-family:-apple-system,system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#1a1a1a;background:#faf9f6}
+ h1{margin:0 0 .25rem} .sub{color:#666;margin:0 0 1.5rem}
+ form{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;background:#fff;padding:1rem;border:1px solid #e5e3dc;border-radius:10px}
+ input[type=text]{flex:1;min-width:220px;padding:.6rem;border:1px solid #ccc;border-radius:6px}
+ button{padding:.6rem 1.1rem;border:0;border-radius:6px;background:#1f8a5b;color:#fff;font-weight:600;cursor:pointer}
+ #plan{margin-top:1.5rem} .step{background:#fff;border:1px solid #e5e3dc;border-radius:10px;padding:1rem;margin:.75rem 0}
+ .step h3{margin:0 0 .3rem} .step p{margin:0 0 .6rem} video{width:100%;border-radius:8px;background:#000}
+ .wait{color:#888;font-style:italic} .warn{background:#fff4e5;border-color:#f0c27b}
+</style></head><body>
+<h1>Fix It All</h1><p class="sub">Send a photo of the broken thing. Get the fix, step by step, on your own photo.</p>
+<form id="f"><input type="file" name="photo" accept="image/*" required>
+<input type="text" name="problem" placeholder="e.g. sink drains really slowly"><button>Fix it</button></form>
+<div id="status" class="wait"></div><div id="plan"></div>
+<script>
+const $=s=>document.querySelector(s);
+$('#f').onsubmit=async e=>{e.preventDefault();$('#plan').innerHTML='';$('#status').textContent='Looking at your photo...';
+ const r=await fetch('/api/jobs',{method:'POST',body:new FormData(e.target)});const {job_id}=await r.json();poll(job_id,0)};
+async function poll(id,seen){const {events}=await (await fetch('/api/jobs/'+id)).json();
+ for(const ev of events.slice(seen)) show(ev);
+ const last=events[events.length-1];
+ if(!last||!['done','error'].includes(last.kind)&&!(last.kind==='plan'&&last.data.safe===false)) setTimeout(()=>poll(id,events.length),2000);}
+function show({kind,data}){
+ if(kind==='plan'){ if(data.safe===false){$('#status').textContent='';$('#plan').innerHTML=`<div class="step warn"><h3>Better call a pro</h3><p>${data.refusal_reason||''}</p></div>`;return;}
+  $('#status').textContent=`${data.object}: ${data.problem}`+(data.tools_needed?.length?` · You'll need: ${data.tools_needed.join(', ')}`:'');
+  $('#plan').innerHTML=data.steps.map((s,i)=>`<div class="step" id="s${i+1}"><h3>${i+1}. ${s.title}</h3><p>${s.instruction}</p><div class="wait">Making this step's video...</div></div>`).join('');}
+ if(kind==='clip'){const el=document.querySelector('#s'+data.index+' .wait');el.outerHTML=`<video src="/media/${data.rel}" autoplay muted loop playsinline controls></video>`;}
+ if(kind==='done'){$('#status').textContent+=` · done in ${data.seconds}s`;}
+ if(kind==='error'){$('#status').textContent='Error: '+data.message;}}
+</script></body></html>

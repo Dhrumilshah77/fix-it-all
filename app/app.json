@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Fix It All",
+    "slug": "fixitall",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "backgroundColor": "#0E0F0C",
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Fix It All uses the camera to see what needs fixing.",
+          "photosPermission": "Fix It All uses your photos to see what needs fixing."
+        }
+      ],
+      "expo-video"
+    ]
+  }
+}

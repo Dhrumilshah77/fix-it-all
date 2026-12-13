@@ -1,0 +1,281 @@
+import { useEffect, useRef, useState } from 'react';
+import { Modal } from 'react-native';
+import {
+  ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, SafeAreaView,
+  ScrollView, StyleSheet, Text, TextInput, View,
+} from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import * as ImagePicker from 'expo-image-picker';
+import { useVideoPlayer, VideoView } from 'expo-video';
+
+const DEFAULT_API = process.env.EXPO_PUBLIC_API_URL ?? '';
+
+type Step = { title: string; instruction: string; video?: string };
+type Plan = {
+  mode?: string; result?: string;
+  object?: string; problem?: string; safe?: boolean; refusal_reason?: string | null;
+  tools_needed?: string[]; steps: Step[];
+};
+type Result = { videos: string[]; before: string; after: string; seconds?: number };
+type Photo = { uri: string; mimeType?: string | null; width: number; height: number };
+
+const C = { bg: '#0E0F0C', card: '#1A1B17', line: '#2A2C25', text: '#F3F1EA', dim: '#9C9B92', accent: '#F2C14E', ok: '#4ED99B', warn: '#FF9B6A' };
+
+function Clip({ uri }: { uri: string }) {
+  const player = useVideoPlayer(uri, (p) => { p.loop = true; p.muted = true; p.play(); });
+  return <VideoView player={player} style={s.video} contentFit="contain" nativeControls />;
+}
+
+function Playlist({ uris }: { uris: string[] }) {
+  // Plays the whole fix: one stitched video, or the step clips back to back.
+  const idx = useRef(0);
+  const player = useVideoPlayer(uris[0], (p) => { p.muted = true; p.loop = uris.length === 1; p.play(); });
+  useEffect(() => {
+    if (uris.length < 2) return;
+    const sub = player.addListener('playToEnd', () => {
+      idx.current = (idx.current + 1) % uris.length;
+      player.replace(uris[idx.current]);
+      player.play();
+    });
+    return () => sub.remove();
+  }, [player, uris]);
+  return <VideoView player={player} style={s.video} contentFit="contain" nativeControls />;
+}
+
+export default function App() {
+  const [api, setApi] = useState(DEFAULT_API);
+  const [showSettings, setShowSettings] = useState(!DEFAULT_API);
+  const [photo, setPhoto] = useState<Photo | null>(null);
+  const [problem, setProblem] = useState('');
+  const [status, setStatus] = useState('');
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [elapsed, setElapsed] = useState<number | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
+  const [showResult, setShowResult] = useState(false);
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => { if (pollRef.current) clearTimeout(pollRef.current); }, []);
+
+  const base = api.replace(/\/+$/, '');
+
+  async function pick(fromCamera: boolean) {
+    setError('');
+    const perm = fromCamera
+      ? await ImagePicker.requestCameraPermissionsAsync()
+      : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) { setError('Permission needed to get a photo.'); return; }
+    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8 };
+    const res = fromCamera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+    if (res.canceled) return;
+    const a = res.assets[0];
+    setPhoto({ uri: a.uri, mimeType: a.mimeType, width: a.width, height: a.height });
+    setPlan(null); setStatus(''); setElapsed(null); setResult(null);
+  }
+
+  async function start() {
+    if (!photo) return;
+    if (!base) { setShowSettings(true); setError('Set the server URL first.'); return; }
+    setBusy(true); setError(''); setPlan(null); setElapsed(null); setResult(null);
+    setStatus('Looking at your photo...');
+    try {
+      const form = new FormData();
+      const type = photo.mimeType ?? 'image/jpeg';
+      form.append('photo', { uri: photo.uri, name: type.includes('png') ? 'photo.png' : 'photo.jpg', type } as any);
+      form.append('problem', problem);
+      const r = await fetch(`${base}/api/jobs`, { method: 'POST', body: form });
+      if (!r.ok) throw new Error(`Server said ${r.status}`);
+      const { job_id } = await r.json();
+      poll(job_id, 0, null);
+    } catch (e: any) {
+      setBusy(false); setStatus(''); setError(`Could not reach the server. ${e?.message ?? ''}`);
+    }
+  }
+
+  function poll(jobId: string, seen: number, current: Plan | null) {
+    pollRef.current = setTimeout(async () => {
+      try {
+        const { events } = await (await fetch(`${base}/api/jobs/${jobId}`)).json();
+        let p = current;
+        let finished = false;
+        for (const ev of events.slice(seen)) {
+          const d = ev.data;
+          if (ev.kind === 'plan') {
+            p = { ...d, steps: d.steps ?? [] };
+            if (d.safe === false) { finished = true; setStatus(''); }
+            else setStatus(`Making step 1 of ${p!.steps.length}...`);
+          } else if (ev.kind === 'step_started') {
+            setStatus(`Making step ${d.index} of ${d.total}...`);
+          } else if (ev.kind === 'clip' && p) {
+            p = { ...p, steps: p.steps.map((st, i) => (i === d.index - 1 ? { ...st, video: `${base}/media/${d.rel}` } : st)) };
+          } else if (ev.kind === 'done') {
+            finished = true; setStatus('Fixed. All steps ready.'); setElapsed(d.seconds);
+            const vids = d.full_rel ? [d.full_rel] : (d.clip_rels ?? []);
+            setResult({ videos: vids.map((r: string) => `${base}/media/${r}`), before: `${base}/media/${d.before_rel}`,
+                        after: `${base}/media/${d.after_rel}`, seconds: d.seconds });
+            setShowResult(true);
+          } else if (ev.kind === 'error') {
+            finished = true; setStatus(''); setError(d.message);
+          }
+        }
+        setPlan(p);
+        if (finished) setBusy(false);
+        else poll(jobId, events.length, p);
+      } catch {
+        poll(jobId, seen, current); // network blip: keep trying
+      }
+    }, 2000);
+  }
+
+  function reset() {
+    if (pollRef.current) clearTimeout(pollRef.current);
+    setPhoto(null); setPlan(null); setProblem(''); setStatus(''); setBusy(false); setError(''); setElapsed(null);
+    setResult(null); setShowResult(false);
+  }
+
+  const portrait = photo ? photo.height > photo.width : false;
+
+  return (
+    <SafeAreaView style={s.root}>
+      <StatusBar style="light" />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+          <Pressable onLongPress={() => setShowSettings((v) => !v)}>
+            <Text style={s.brand}>Fix It All</Text>
+          </Pressable>
+          <Text style={s.tagline}>Send a photo. See the fix, step by step, on your own thing.</Text>
+
+          {showSettings && (
+            <View style={s.card}>
+              <Text style={s.label}>Server URL</Text>
+              <TextInput value={api} onChangeText={setApi} placeholder="https://xxxx.trycloudflare.com"
+                placeholderTextColor={C.dim} autoCapitalize="none" autoCorrect={false} style={s.input} />
+            </View>
+          )}
+
+          {!plan && (
+            <>
+              {photo ? (
+                <View>
+                  <Image source={{ uri: photo.uri }} style={s.photo} resizeMode="cover" />
+                  {portrait && <Text style={s.hint}>Tip: landscape photos work best. The middle of this one will be used.</Text>}
+                </View>
+              ) : (
+                <View style={[s.photo, s.empty]}><Text style={s.emptyText}>Take a landscape photo of the thing that's broken</Text></View>
+              )}
+
+              <View style={s.row}>
+                <Pressable style={[s.btn, s.btnGhost]} onPress={() => pick(true)} disabled={busy}><Text style={s.btnGhostText}>Camera</Text></Pressable>
+                <Pressable style={[s.btn, s.btnGhost]} onPress={() => pick(false)} disabled={busy}><Text style={s.btnGhostText}>Photos</Text></Pressable>
+              </View>
+
+              <TextInput value={problem} onChangeText={setProblem} editable={!busy}
+                placeholder={"Say what to do and how, or just: fix it\ne.g. take the trap off, clean it, put it back"}
+                placeholderTextColor={C.dim} multiline
+                style={[s.input, { marginTop: 12, minHeight: 84, textAlignVertical: 'top' }]} />
+
+              <Pressable style={[s.btn, s.btnMain, (!photo || busy) && { opacity: 0.4 }]} onPress={start} disabled={!photo || busy}>
+                {busy ? <ActivityIndicator color={C.bg} /> : <Text style={s.btnMainText}>Fix it</Text>}
+              </Pressable>
+            </>
+          )}
+
+          {!!status && (
+            <View style={s.statusRow}>
+              {busy && <ActivityIndicator color={C.accent} />}
+              <Text style={s.status}>{status}{elapsed ? `  (${elapsed}s)` : ''}</Text>
+            </View>
+          )}
+          {!!error && <Text style={s.error}>{error}</Text>}
+
+          {plan && plan.safe === false && (
+            <View style={[s.card, { borderColor: C.warn }]}>
+              <Text style={[s.stepTitle, { color: C.warn }]}>Better call a pro</Text>
+              <Text style={s.body}>{plan.refusal_reason}</Text>
+            </View>
+          )}
+
+          {plan && plan.safe !== false && (
+            <>
+              <View style={s.card}>
+                <Text style={s.badge}>{plan.mode === 'user_steps' ? 'FOLLOWING YOUR STEPS' : 'AUTO FIX'}</Text>
+                <Text style={s.object}>{plan.object}</Text>
+                <Text style={s.body}>{plan.problem}</Text>
+                {!!plan.tools_needed?.length && <Text style={s.tools}>You'll need: {plan.tools_needed.join(', ')}</Text>}
+              </View>
+              {plan.steps.map((st, i) => (
+                <View key={i} style={s.card}>
+                  <Text style={s.stepNum}>STEP {i + 1} OF {plan.steps.length}</Text>
+                  <Text style={s.stepTitle}>{st.title}</Text>
+                  <Text style={s.body}>{st.instruction}</Text>
+                  {st.video ? <Clip uri={st.video} /> : (
+                    <View style={[s.video, s.empty]}><ActivityIndicator color={C.dim} /><Text style={s.emptyText}>Making this step's video</Text></View>
+                  )}
+                </View>
+              ))}
+              <Text style={s.disclaimer}>Videos are illustrations. Follow the written steps, and stop if anything looks unsafe.</Text>
+            </>
+          )}
+
+          {result && !showResult && (
+            <Pressable style={[s.btn, s.btnMain]} onPress={() => setShowResult(true)}><Text style={s.btnMainText}>Open the fix</Text></Pressable>
+          )}
+
+          {(plan || error) && !busy && (
+            <Pressable style={[s.btn, s.btnGhost, { marginTop: 8 }]} onPress={reset}><Text style={s.btnGhostText}>Fix something else</Text></Pressable>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      <Modal visible={showResult && !!result} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setShowResult(false)}>
+        {result && (
+          <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={s.scroll}>
+            <Text style={[s.brand, { color: C.ok }]}>Fixed.</Text>
+            {!!plan?.result && <Text style={s.tagline}>{plan.result}</Text>}
+            <Playlist uris={result.videos} />
+            <View style={[s.row, { marginTop: 14 }]}>
+              <View style={{ flex: 1 }}><Text style={s.label}>Before</Text><Image source={{ uri: result.before }} style={s.thumb} /></View>
+              <View style={{ flex: 1 }}><Text style={[s.label, { color: C.ok }]}>After</Text><Image source={{ uri: result.after }} style={s.thumb} /></View>
+            </View>
+            {!!result.seconds && <Text style={s.disclaimer}>Made in {result.seconds}s with FastPAN2. Videos are illustrations; follow the written steps.</Text>}
+            <Pressable style={[s.btn, s.btnGhost, { marginTop: 14 }]} onPress={() => setShowResult(false)}><Text style={s.btnGhostText}>See the steps</Text></Pressable>
+            <Pressable style={[s.btn, s.btnMain]} onPress={reset}><Text style={s.btnMainText}>Fix something else</Text></Pressable>
+          </ScrollView>
+        )}
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const s = StyleSheet.create({
+  root: { flex: 1, backgroundColor: C.bg },
+  scroll: { padding: 20, paddingBottom: 60 },
+  brand: { color: C.accent, fontSize: 34, fontWeight: '800', letterSpacing: -0.5, marginTop: 8 },
+  tagline: { color: C.dim, fontSize: 15, marginTop: 4, marginBottom: 18 },
+  card: { backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: 14, padding: 14, marginTop: 12 },
+  label: { color: C.dim, fontSize: 12, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 1 },
+  input: { backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: 10, color: C.text, padding: 12, fontSize: 16 },
+  photo: { width: '100%', aspectRatio: 16 / 9, borderRadius: 14, backgroundColor: C.card },
+  empty: { alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: C.line, borderStyle: 'dashed', gap: 8 },
+  emptyText: { color: C.dim, fontSize: 14, textAlign: 'center', paddingHorizontal: 24 },
+  hint: { color: C.accent, fontSize: 13, marginTop: 6 },
+  row: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  btn: { flex: 1, borderRadius: 12, paddingVertical: 14, alignItems: 'center', justifyContent: 'center' },
+  btnGhost: { borderWidth: 1, borderColor: C.line, backgroundColor: C.card },
+  btnGhostText: { color: C.text, fontWeight: '600', fontSize: 16 },
+  btnMain: { backgroundColor: C.accent, marginTop: 14, flex: 0 },
+  btnMainText: { color: C.bg, fontWeight: '800', fontSize: 17 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 16 },
+  status: { color: C.text, fontSize: 15 },
+  error: { color: C.warn, marginTop: 12, fontSize: 14 },
+  object: { color: C.text, fontSize: 20, fontWeight: '700' },
+  tools: { color: C.ok, marginTop: 8, fontSize: 14 },
+  stepNum: { color: C.accent, fontSize: 12, fontWeight: '700', letterSpacing: 1 },
+  stepTitle: { color: C.text, fontSize: 18, fontWeight: '700', marginTop: 4 },
+  body: { color: C.dim, fontSize: 15, marginTop: 4, lineHeight: 21 },
+  video: { width: '100%', aspectRatio: 1248 / 704, borderRadius: 10, marginTop: 10, backgroundColor: '#000' },
+  badge: { color: C.bg, backgroundColor: C.accent, alignSelf: 'flex-start', fontSize: 11, fontWeight: '800', letterSpacing: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, marginBottom: 8, overflow: 'hidden' },
+  thumb: { width: '100%', aspectRatio: 1248 / 704, borderRadius: 10, backgroundColor: '#000' },
+  disclaimer: { color: C.dim, fontSize: 12, marginTop: 14, textAlign: 'center' },
+});
