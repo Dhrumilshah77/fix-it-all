@@ -199,7 +199,7 @@ export default function App() {
           {plan && plan.safe !== false && (
             <>
               <View style={s.card}>
-                <Text style={s.badge}>{plan.mode === 'user_steps' ? 'FOLLOWING YOUR STEPS' : 'AUTO FIX'}</Text>
+                <Text style={s.badge}>{plan.mode === 'user_steps' ? 'FOLLOWING YOUR STEPS' : plan.mode === 'quick' ? 'QUICK FIX' : 'AUTO FIX'}</Text>
                 <Text style={s.object}>{plan.object}</Text>
                 <Text style={s.body}>{plan.problem}</Text>
                 {!!plan.tools_needed?.length && <Text style={s.tools}>You'll need: {plan.tools_needed.join(', ')}</Text>}

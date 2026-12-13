@@ -3,16 +3,24 @@
 Snap a photo of the thing that's broken. Get the fix, step by step, as short videos played out on your own photo.
 Built on IFM's FastPAN2 world model (Reactor) for the PAN 2 World Model Build Day.
 
-- `backend/`: Python. Gemini (free) reads the photo and writes safe steps; FastPAN2 renders one clip per step, each starting from the last frame of the one before.
-- `app/`: Expo iOS app (runs in Expo Go).
+- `backend/`: Python. FastPAN2 renders one clip per step, each starting from the last frame of the one before.
+- `app/`: Expo iOS app (runs in Expo Go). The backend also serves a web page at `/` for the big screen.
+
+How the steps are chosen:
+
+| You type | Key needed | What happens |
+|---|---|---|
+| Your own steps, one per line (or `a, then b` / `a, b, c`) | Reactor only | One clip per step, in your order |
+| Only the problem ("lid is stuck") | Reactor only | Quick fix: one 10 s clip from your photo to the fixed result |
+| Only the problem, with `GEMINI_API_KEY` set | Reactor + Gemini (free) | Gemini reads the photo and writes 3 to 5 safe steps |
 
 ## Run (3 terminals on the Mac)
 
-1. Backend
-   cd backend && python3 -m venv .venv && source .venv/bin/activate
+1. Backend (Python 3.10 or newer; macOS's built-in `python3` is 3.9)
+   cd backend && python3.11 -m venv .venv && source .venv/bin/activate
    pip install -r requirements.txt
-   # .env needs REACTOR_API_KEY and GEMINI_API_KEY (free: aistudio.google.com/apikey)
-   uvicorn server:app --host 0.0.0.0 --port 8000
+   cp .env.example .env   # REACTOR_API_KEY required; GEMINI_API_KEY optional (free: aistudio.google.com/apikey)
+   uvicorn server:app --host 0.0.0.0 --port 8000   # web page: http://localhost:8000
 
 2. Public URL for the phone
    brew install cloudflared

@@ -25,7 +25,7 @@ async function poll(id,seen){const {events}=await (await fetch('/api/jobs/'+id))
  if(!last||!['done','error'].includes(last.kind)&&!(last.kind==='plan'&&last.data.safe===false)) setTimeout(()=>poll(id,events.length),2000);}
 function show({kind,data}){
  if(kind==='plan'){ if(data.safe===false){$('#status').textContent='';$('#plan').innerHTML=`<div class="step warn"><h3>Better call a pro</h3><p>${data.refusal_reason||''}</p></div>`;return;}
-  $('#status').textContent=`${data.object}: ${data.problem}`+(data.tools_needed?.length?` · You'll need: ${data.tools_needed.join(', ')}`:'');
+  $('#status').textContent=[data.object,data.problem].filter(Boolean).join(': ')+(data.tools_needed?.length?` · You'll need: ${data.tools_needed.join(', ')}`:'');
   $('#plan').innerHTML=data.steps.map((s,i)=>`<div class="step" id="s${i+1}"><h3>${i+1}. ${s.title}</h3><p>${s.instruction}</p><div class="wait">Making this step's video...</div></div>`).join('');}
  if(kind==='clip'){const el=document.querySelector('#s'+data.index+' .wait');el.outerHTML=`<video src="/media/${data.rel}" autoplay muted loop playsinline controls></video>`;}
  if(kind==='done'){$('#status').textContent+=` · done in ${data.seconds}s`;}

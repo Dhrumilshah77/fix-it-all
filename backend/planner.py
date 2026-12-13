@@ -80,7 +80,11 @@ def _gemini(photo, problem):
                       params={"key": key}, json=body, timeout=120)
     if not r.ok:
         raise RuntimeError(f"Gemini {r.status_code}: {r.text[:500]}")
-    parts = r.json()["candidates"][0]["content"]["parts"]
+    cands = r.json().get("candidates") or []
+    parts = (cands[0].get("content") or {}).get("parts") if cands else None
+    if not parts:
+        reason = (cands[0].get("finishReason") if cands else None) or r.json().get("promptFeedback", {}).get("blockReason")
+        raise RuntimeError(f"Gemini returned no plan for this photo ({reason or 'empty reply'}). Try another photo.")
     return "".join(p.get("text", "") for p in parts)
 
 
@@ -113,6 +117,8 @@ def _split_steps(text):
     lines = [l for l in re.split(r"\n+", text) if l.strip()]
     if len(lines) == 1:
         lines = [l for l in re.split(r"\s*(?:\d+[.)]\s+|;\s*|,?\s+then\s+)", text, flags=re.I) if l and l.strip()]
+    if len(lines) == 1 and text.count(",") >= 2:  # "take the trap off, clean it, put it back"
+        lines = [l for l in re.split(r",\s*(?:and\s+)?", text) if l.strip()]
     clean = [re.sub(r"^\s*(?:\d+[.)]|[-*•])\s*", "", l).strip().rstrip(".") for l in lines]
     return [c for c in clean if c][:5]
 
@@ -120,8 +126,7 @@ def _split_steps(text):
 def from_user_steps(problem, steps_text) -> dict:
     """Follow the user's own fix exactly. No LLM: FastPAN2's rewriter reads the scene from the photo."""
     steps = _split_steps(steps_text)
-    blob = f"{problem} {steps_text}".lower()
-    hit = next((w for w in UNSAFE if re.search(rf"\b{re.escape(w)}", blob)), None)
+    hit = _unsafe_word(f"{problem} {steps_text}")
     if hit:
         return {"object": "", "problem": problem, "safe": False, "steps": [],
                 "refusal_reason": f"This involves '{hit}', which is a job for a licensed pro. Fix It All won't show it."}
@@ -129,10 +134,10 @@ def from_user_steps(problem, steps_text) -> dict:
     for s in steps:
         action = s[0].upper() + s[1:]
         out.append({
-            "title": " ".join(s.split()[:5]),
+            "title": action if len(action.split()) <= 8 else " ".join(action.split()[:6]) + "…",
             "instruction": action + ".",
             "seconds": 5,
-            "video_prompt": (f"Fixing this: {problem or 'the object in view'}. A pair of hands, clearly visible, does this: "
+            "video_prompt": (f"{'Fixing this: ' + problem + '. ' if problem else ''}A pair of hands, clearly visible, does this: "
                              f"{action}. The result of the action is visible at the end. Everything else in the scene stays "
                              f"the same. The camera stays where it is, same viewpoint. One continuous shot."),
         })
@@ -140,9 +145,55 @@ def from_user_steps(problem, steps_text) -> dict:
             "refusal_reason": None if out else "I couldn't find any steps. Put one step per line.", "mode": "user_steps"}
 
 
+QUICK_SECONDS = int(os.environ.get("QUICK_SECONDS", "10"))
+
+
+def _provider():
+    return os.environ.get("LLM_PROVIDER", "gemini").lower()
+
+
+def has_llm_key() -> bool:
+    return bool(os.environ.get("ANTHROPIC_API_KEY" if _provider() == "anthropic" else "GEMINI_API_KEY"))
+
+
+def _unsafe_word(text):
+    blob = (text or "").lower()
+    return next((w for w in UNSAFE if re.search(rf"\b{re.escape(w)}", blob)), None)
+
+
+def quick_plan(problem) -> dict:
+    """No LLM key: one longer FastPAN2 clip from the photo to the fixed result.
+    FastPAN2's prompt rewriter looks at the photo, so the prompt only has to say what to fix."""
+    problem = (problem or "").strip() or "whatever is broken"
+    hit = _unsafe_word(problem)
+    if hit:
+        return {"mode": "quick", "object": "", "problem": problem, "safe": False, "steps": [],
+                "refusal_reason": f"This involves '{hit}', which is a job for a licensed pro. Fix It All won't show it."}
+    return {
+        "mode": "quick", "object": "Your fix", "problem": problem, "safe": True, "tools_needed": [],
+        "result": "Fixed and working.", "refusal_reason": None,
+        "steps": [{
+            "title": "Fix it", "seconds": QUICK_SECONDS,
+            "instruction": f"How to fix it: {problem}. Type your own steps, one per line, for a step-by-step version.",
+            "video_prompt": (f"The problem: {problem}. A pair of hands, clearly visible, fixes it with simple household "
+                             f"tools, using the correct method, one action after another. By the end it is visibly fixed "
+                             f"and working. The camera stays where it is, same viewpoint as the photo. One continuous "
+                             f"shot, no cuts."),
+        }],
+    }
+
+
+def make_plan(photo_path, text) -> dict:
+    """Route: the user's own steps (no LLM) > LLM planner (if a key is set) > quick single clip (Reactor only)."""
+    if len(_split_steps(text)) >= 2:
+        return from_user_steps("", text)
+    if has_llm_key():
+        return plan(photo_path, text)
+    return quick_plan(text)
+
+
 def plan(photo_path, problem_text) -> dict:
-    provider = os.environ.get("LLM_PROVIDER", "gemini").lower()
-    text = (_anthropic if provider == "anthropic" else _gemini)(photo_path, problem_text)
+    text = (_anthropic if _provider() == "anthropic" else _gemini)(photo_path, problem_text)
     p = _extract_json(text)
     for s in p.get("steps", []):
         s["seconds"] = max(5, min(int(s.get("seconds", 5) or 5), 10))

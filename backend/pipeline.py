@@ -1,4 +1,7 @@
 """Photo + problem -> steps -> one FastPAN2 clip per step, chained by last frame."""
+from __future__ import annotations
+
+import json
 import shutil
 import subprocess
 import time
@@ -51,8 +54,8 @@ def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42) 
     info = prep_image(photo, start)
     on_event("received", {"job_id": job_id, **info})
 
-    p = planner.plan(start, problem)
-    (job / "plan.json").write_text(__import__("json").dumps(p, indent=2))
+    p = planner.make_plan(start, problem)
+    (job / "plan.json").write_text(json.dumps(p, indent=2))
     on_event("plan", p)
     if not p.get("safe", True):
         return {"job_id": job_id, "plan": p, "clips": []}

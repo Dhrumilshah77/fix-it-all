@@ -4,6 +4,8 @@ Run:  uvicorn server:app --port 8000
 Then expose it publicly (ngrok http 8000 / cloudflared) and set PUBLIC_BASE_URL in .env.
 Twilio sandbox "When a message comes in" -> {PUBLIC_BASE_URL}/whatsapp  (HTTP POST)
 """
+from __future__ import annotations
+
 import os
 import threading
 import uuid
