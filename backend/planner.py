@@ -50,7 +50,10 @@ whole bike, a valve at the bottom of a wheel, a hinge on a whole kitchen), make 
 "camera": "still" and works in that close-up. If the photo already shows the part close up, all steps are "still".
 Also give "focus": [x0, y0, x1, y1], the box (fractions 0 to 1 of the photo's width and height, from the top left)
 around the part being fixed plus room for two hands, seen from the working angle; null when the whole photo is right.
-Keep faces out of the box. When the photo has enough pixels the video starts from that crop instead of moving in. No sound, no on-screen text, no faces.
+Keep faces out of the box. When the photo has enough pixels the video starts from that crop instead of moving in.
+If a person's face is in the photo and the user wants it kept, use 2 longer steps ("seconds": 8) where the person does
+the fix with their own hands: every chained clip changes a face a little, so fewer clips keep them looking like
+themselves. No sound, no on-screen text, no faces.
 
 Also pick the ONE most common or most costly mistake people make on this fix, and the step where they make it.
 Its "video_prompt" follows the same rules, but the hands make that mistake and the realistic bad result is visible
