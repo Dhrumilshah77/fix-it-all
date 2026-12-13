@@ -438,7 +438,7 @@ export default function App() {
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   scroll: { padding: 20, paddingBottom: 60 },
-  powered: { alignSelf: 'flex-start', backgroundColor: C.accent, color: '#000', fontSize: 14, fontWeight: '900', letterSpacing: 1.5,
+  powered: { alignSelf: 'flex-start', backgroundColor: '#7DD3FC', color: '#04223A', fontSize: 14, fontWeight: '900', letterSpacing: 1.5,
              paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, overflow: 'hidden', marginTop: 8, marginBottom: 6 },
   brand: { color: C.accent, fontSize: 34, fontWeight: '800', letterSpacing: -0.5, marginTop: 8 },
   tagline: { color: C.dim, fontSize: 15, marginTop: 4, marginBottom: 18 },
