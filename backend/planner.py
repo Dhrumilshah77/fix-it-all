@@ -103,7 +103,10 @@ SCENE_LOCK = ("Realistic smartphone video of a real home repair, one continuous 
               "else.")
 CAMERA = {"still": "The phone is on a tripod that does not move. Only the hands and the part being fixed move.",
           "move_in": "The camera moves slowly and smoothly, like a person leaning in for a closer look, then holds still. "
-                     "No hands yet."}
+                     "No hands yet.",
+          "follow": "Cinematic camera held by a second person: it pulls back to show the whole person when they move, "
+                    "then pushes in to a close-up of their hands and the part they work on, and holds steady there so "
+                    "every movement is clear."}
 
 
 def video_prompt(step) -> str:

@@ -91,6 +91,9 @@ class MakePlan(unittest.TestCase):
         self.assertIn(planner.CAMERA["move_in"], move)
         self.assertIn(planner.CAMERA["still"], still)
         self.assertTrue(still.startswith("Hands lift the chain.") and planner.SCENE_LOCK in still)
+        follow = planner.video_prompt({"video_prompt": "He tamps the coffee.", "camera": "follow"})
+        self.assertIn(planner.CAMERA["follow"], follow)
+        self.assertNotIn(planner.CAMERA["still"], follow)
 
     def test_mistake_never_starts_from_the_camera_move(self):
         steps = [{"instruction": "Look closer.", "camera": "move_in"}, {"instruction": "Lift the chain."}]
