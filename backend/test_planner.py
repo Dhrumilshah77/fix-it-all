@@ -67,6 +67,24 @@ class MakePlan(unittest.TestCase):
             self.assertEqual(planner.plan("photo.png", "x")["planner"], "grok")
         gemini.assert_not_called()
 
+    def test_savings_adds_store_links_and_amount_saved(self):
+        reply = ('{"diy_ok": true, "pro": "plumber", "pro_cost": [150, 300], "diy_cost": [6, 20],'
+                 ' "items": [{"name": "Toilet flapper", "price": 6, "query": "universal toilet flapper"}]}')
+        plan = {"safe": True, "object": "toilet", "steps": [{"instruction": "Swap the flapper."}]}
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "g", "LLM_ORDER": "gemini"}), \
+             mock.patch.dict(planner.PROVIDERS, {"gemini": ("GEMINI_API_KEY", mock.Mock(return_value=reply))}):
+            s = planner.savings("photo.png", plan)
+        self.assertEqual(s["saved"], 130)
+        urls = [l["url"] for l in s["items"][0]["links"]]
+        self.assertIn("https://www.homedepot.com/s/universal+toilet+flapper", urls)
+        self.assertEqual(len(urls), len(planner.STORES))
+
+    def test_no_savings_for_a_refused_or_pro_only_job(self):
+        self.assertIsNone(planner.savings("photo.png", {"safe": False, "steps": []}))
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "g", "LLM_ORDER": "gemini"}), \
+             mock.patch.dict(planner.PROVIDERS, {"gemini": ("GEMINI_API_KEY", mock.Mock(return_value='{"diy_ok": false}'))}):
+            self.assertIsNone(planner.savings("photo.png", {"safe": True, "steps": [{"title": "a"}]}))
+
     def test_mistake_step_is_clamped(self):
         p = planner.add_mistake({"safe": True, "steps": [{"instruction": "Do a."}], "mistake": {"step": 9}})
         self.assertEqual(p["mistake"]["step"], 1)

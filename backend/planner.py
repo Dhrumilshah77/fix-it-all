@@ -10,6 +10,8 @@ import json
 import os
 import re
 from pathlib import Path
+from typing import Optional
+from urllib.parse import quote_plus
 
 import requests
 
@@ -49,6 +51,26 @@ Return ONLY JSON, no prose, with this shape:
  "mistake": {"step": 2, "title": "short: the mistake, e.g. Prying it with a knife", "why": "one sentence: what goes wrong", "video_prompt": "..."}}
 """
 
+SAVINGS_SYSTEM = """You help people in the USA avoid paying a pro for jobs they can do themselves.
+You get a photo and a repair plan. Estimate, in US dollars, what calling a pro would cost (a typical US service call
+plus labor for this job) and what doing it yourself costs. Then list the cheapest things to buy for it: generic,
+widely sold items, the cheapest that does the job, not premium brands. Prefer what people already have at home
+and say so (price 0). Keep prices realistic for big US stores (Home Depot, Lowe's, Walmart, Amazon) right now.
+If the job is not something to do yourself, set "diy_ok": false.
+
+Return ONLY JSON:
+{"diy_ok": true, "pro": "who people usually call, e.g. plumber, handyman, bike shop", "pro_cost": [low, high],
+ "diy_cost": [low, high], "minutes": 15,
+ "items": [{"name": "short generic product name", "price": 6, "have_it": false, "query": "store search words",
+            "why": "one short line: what it is for"}],
+ "tip": "one sentence: the cheapest way to do this, or a free alternative from around the house"}
+Keep items to 1 to 5. Whole dollars only."""
+
+# Store search pages: links built from the product words always open real listings, unlike invented product URLs.
+STORES = {"Home Depot": "https://www.homedepot.com/s/{q}", "Walmart": "https://www.walmart.com/search?q={q}",
+          "Amazon": "https://www.amazon.com/s?k={q}"}
+
+
 MISTAKE_PROMPT = ("Same scene, same viewpoint. A pair of hands tries to do this the wrong way: {action}. They rush it, "
                   "use too much force and a careless grip, and it goes wrong in a realistic way: something slips, spills, "
                   "cracks or breaks, and the problem gets worse. Nobody gets hurt. The camera stays where it is. "
@@ -79,16 +101,16 @@ def _user_text(problem):
     return f"User message: {problem.strip() if problem and problem.strip() else 'Fix it.'}"
 
 
-def _gemini(photo, problem):
+def _gemini(photo, problem, system=SYSTEM):
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         raise RuntimeError("GEMINI_API_KEY is not set (free key: aistudio.google.com/apikey)")
     model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
     body = {
-        "systemInstruction": {"parts": [{"text": SYSTEM}]},
+        "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [
             {"inline_data": {"mime_type": _mime(photo), "data": _b64(photo)}},
-            {"text": _user_text(problem)},
+            {"text": problem},
         ]}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.4},
     }
@@ -104,7 +126,7 @@ def _gemini(photo, problem):
     return "".join(p.get("text", "") for p in parts)
 
 
-def _grok(photo, problem):
+def _grok(photo, problem, system=SYSTEM):
     """xAI's chat API is OpenAI-compatible; images go in as data URLs."""
     key = os.environ.get("XAI_API_KEY")
     if not key:
@@ -112,10 +134,10 @@ def _grok(photo, problem):
     body = {
         "model": os.environ.get("GROK_MODEL", "grok-4"), "temperature": 0.4,
         "messages": [
-            {"role": "system", "content": SYSTEM},
+            {"role": "system", "content": system},
             {"role": "user", "content": [
                 {"type": "image_url", "image_url": {"url": f"data:{_mime(photo)};base64,{_b64(photo)}"}},
-                {"type": "text", "text": _user_text(problem)},
+                {"type": "text", "text": problem},
             ]},
         ],
     }
@@ -126,16 +148,16 @@ def _grok(photo, problem):
     return r.json()["choices"][0]["message"]["content"]
 
 
-def _anthropic(photo, problem):
+def _anthropic(photo, problem, system=SYSTEM):
     key = os.environ.get("ANTHROPIC_API_KEY")
     if not key:
         raise RuntimeError("ANTHROPIC_API_KEY is not set")
     body = {
         "model": os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
-        "max_tokens": 2000, "system": SYSTEM,
+        "max_tokens": 2000, "system": system,
         "messages": [{"role": "user", "content": [
             {"type": "image", "source": {"type": "base64", "media_type": _mime(photo), "data": _b64(photo)}},
-            {"type": "text", "text": _user_text(problem)},
+            {"type": "text", "text": problem},
         ]}],
     }
     r = requests.post("https://api.anthropic.com/v1/messages", json=body, timeout=120, headers={
@@ -262,17 +284,44 @@ def add_mistake(p) -> dict:
     return p
 
 
-def plan(photo_path, problem_text) -> dict:
+def _ask(photo, text, system):
+    """Ask the providers in order with a given system prompt; returns (parsed JSON, provider name)."""
     errors = []
     for name in _providers():
         try:
-            p = _extract_json(PROVIDERS[name][1](photo_path, problem_text))
-            break
+            return _extract_json(PROVIDERS[name][1](photo, text, system)), name
         except Exception as e:  # bad key, quota, blocked photo, junk reply: try the next provider
             print(f"[planner] {name} failed, trying the next one: {e}")
             errors.append(f"{name}: {e}")
-    else:
-        raise RuntimeError("No planner worked. " + " | ".join(errors))
+    raise RuntimeError("No planner worked. " + " | ".join(errors))
+
+
+def savings(photo_path, p) -> Optional[dict]:
+    """Pro cost vs do-it-yourself cost, plus the cheapest things to buy, each with store search links."""
+    if not p.get("safe", True) or not p.get("steps") or not has_llm_key():
+        return None
+    brief = json.dumps({"object": p.get("object"), "problem": p.get("problem"),
+                        "tools_needed": p.get("tools_needed", []),
+                        "steps": [s.get("instruction") or s.get("title") for s in p["steps"]]})
+    s, _ = _ask(photo_path, f"Repair plan: {brief}", SAVINGS_SYSTEM)
+    return None if s.get("diy_ok") is False else finish_savings(s)
+
+
+def finish_savings(s) -> dict:
+    """Adds store search links to each item and the dollars saved (cheapest pro minus priciest DIY)."""
+    for it in s.get("items", [])[:5]:
+        q = quote_plus(it.get("query") or it.get("name") or "")
+        it["links"] = [{"store": k, "url": v.format(q=q)} for k, v in STORES.items()]
+    s["items"] = s.get("items", [])[:5]
+    try:
+        s["saved"] = max(0, int(s["pro_cost"][0]) - int(s["diy_cost"][1]))
+    except (KeyError, IndexError, TypeError, ValueError):
+        s["saved"] = None
+    return s
+
+
+def plan(photo_path, problem_text) -> dict:
+    p, name = _ask(photo_path, _user_text(problem_text), SYSTEM)
     p["planner"] = name
     for s in p.get("steps", []):
         s["seconds"] = max(5, min(int(s.get("seconds", 5) or 5), 10))

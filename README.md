@@ -22,6 +22,10 @@ The app shows the fix live on your own picture: the photo becomes the stage, and
 
 Instead of a photo you can paste an image link, in the app or on the web page: a direct image link, a Google Images link, a `data:image/…` link, or a page link that has a preview image. The server downloads it; links to private or local addresses are refused.
 
+Every fix shows what you save: what a plumber, handyman or bike shop usually charges, what doing it yourself costs, and the cheapest things to buy, each with Home Depot, Walmart and Amazon search links. The LLM estimates the prices (they're labelled as estimates), and the links are store searches built from the product words, so they always open real listings. This runs beside the first clip, so it adds no wait.
+
+"Or watch a fix people struggle with" plays saved runs instantly: a slow sink, a running toilet, a sink trap, a sagging cabinet door and more. They're listed in `backend/examples.json` by job id. Jobs live in the git-ignored `backend/jobs/` folder, so a fresh clone shows no examples until you run some fixes and add their ids there.
+
 ## Run (3 terminals on the Mac)
 
 1. Backend (Python 3.10 or newer; macOS's built-in `python3` is 3.9)

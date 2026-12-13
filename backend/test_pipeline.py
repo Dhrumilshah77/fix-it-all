@@ -3,6 +3,7 @@ import base64
 import io
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from PIL import Image
@@ -63,6 +64,26 @@ class PhotoLinks(unittest.TestCase):
         for url in ("http://127.0.0.1:8000/x.png", "http://localhost/x.png", "http://10.0.0.5/x.png", "file:///etc/passwd"):
             with self.assertRaises(ValueError, msg=url):
                 pipeline.fetch_photo(url, tempfile.mkdtemp())
+
+
+class SavedEvents(unittest.TestCase):
+    def test_saved_job_replays_like_a_live_one(self):
+        jobs = Path(tempfile.mkdtemp())
+        job = jobs / "abc"
+        for d in ("step1", "step2", "mistake"):
+            (job / d).mkdir(parents=True)
+            (job / d / "output.mp4").write_bytes(b"x")
+        (job / "full.mp4").write_bytes(b"x")
+        plan = {"safe": True, "steps": [{"title": "A"}, {"title": "B"}],
+                "mistake": {"step": 2, "title": "Rushing", "why": "It slips."}}
+        (job / "plan.json").write_text(__import__("json").dumps(plan))
+        (job / "savings.json").write_text('{"pro": "plumber", "saved": 100, "items": []}')
+        with unittest.mock.patch.object(pipeline, "JOBS_DIR", jobs):
+            ev = pipeline.saved_events("abc")
+        kinds = [e["kind"] for e in ev]
+        self.assertEqual(kinds, ["received", "plan", "savings", "mistake_started", "clip", "clip", "mistake", "done"])
+        self.assertEqual(ev[4]["data"]["rel"], "abc/step1/output.mp4")
+        self.assertEqual(ev[-1]["data"]["full_rel"], "abc/full.mp4")
 
 
 if __name__ == "__main__":

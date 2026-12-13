@@ -107,6 +107,33 @@ def fetch_photo(url, dst_dir) -> Path:
     return path
 
 
+def saved_events(job_id) -> list:
+    """Rebuild a finished job's events from its folder, so a saved run plays back like a live one."""
+    job = JOBS_DIR / job_id
+    plan = json.loads((job / "plan.json").read_text())
+    steps, rel = plan.get("steps", []), lambda p: f"{job_id}/{p}"
+    events = [{"kind": "received", "data": {"job_id": job_id, "start_rel": rel("start.png")}},
+              {"kind": "plan", "data": plan}]
+    m = plan.get("mistake")
+    has_mistake = bool(m) and (job / "mistake/output.mp4").exists()
+    if (job / "savings.json").exists():
+        events.append({"kind": "savings", "data": json.loads((job / "savings.json").read_text())})
+    if has_mistake:
+        events.append({"kind": "mistake_started", "data": {"step": m["step"], "title": m["title"]}})
+    for i, step in enumerate(steps, 1):
+        if (job / f"step{i}/output.mp4").exists():
+            events.append({"kind": "clip", "data": {"index": i, "total": len(steps), "step": step,
+                                                    "rel": rel(f"step{i}/output.mp4"),
+                                                    "frame_rel": rel(f"step{i}/last_frame.png")}})
+    if has_mistake:
+        events.append({"kind": "mistake", "data": {**m, "rel": rel("mistake/output.mp4")}})
+    events.append({"kind": "done", "data": {
+        "job_id": job_id, "full_rel": rel("full.mp4") if (job / "full.mp4").exists() else None,
+        "clip_rels": [rel(f"step{i}/output.mp4") for i in range(1, len(steps) + 1)],
+        "before_rel": rel("start.png"), "after_rel": rel("after.png"), "seconds": None}})
+    return events
+
+
 def stitch(videos, out) -> str | None:
     if not shutil.which("ffmpeg") or not videos:
         return None
@@ -131,6 +158,18 @@ def _render_mistake(mistake, job, frame, seed, job_id, on_event, out):
         on_event("mistake_error", {"step": mistake["step"], "message": str(e)})
 
 
+def _add_savings(photo, p, job, on_event):
+    """Pro cost vs doing it yourself, plus cheap things to buy. Optional: a failure only skips the card."""
+    try:
+        s = planner.savings(photo, p)
+    except Exception as e:
+        print(f"[savings] skipped: {e}")
+        return
+    if s:
+        (job / "savings.json").write_text(json.dumps(s, indent=2))
+        on_event("savings", s)
+
+
 def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42) -> dict:
     job_id = job_id or uuid.uuid4().hex[:10]
     job = JOBS_DIR / job_id
@@ -147,6 +186,7 @@ def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42) 
     on_event("plan", p)
     if not p.get("safe", True):
         return {"job_id": job_id, "plan": p, "clips": []}
+    threading.Thread(target=_add_savings, args=(full, p, job, on_event), daemon=True).start()  # runs beside the clips
 
     clips, frame = [], start
     mistake = p.get("mistake") if SHOW_MISTAKE else None

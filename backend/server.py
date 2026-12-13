@@ -6,6 +6,7 @@ Twilio sandbox "When a message comes in" -> {PUBLIC_BASE_URL}/whatsapp  (HTTP PO
 """
 from __future__ import annotations
 
+import json
 import os
 import threading
 import uuid
@@ -139,6 +140,20 @@ async def create_job(photo: Optional[UploadFile] = File(None), photo_url: str = 
 @app.get("/api/jobs/{job_id}")
 def job_status(job_id: str):
     return JSONResponse({"events": JOBS.get(job_id, [])})
+
+
+EXAMPLES = Path(__file__).parent / "examples.json"  # saved runs of everyday fixes: [{title, job}]
+
+
+@app.get("/api/examples")
+def examples():
+    """Ready-made fixes that play instantly. Jobs missing from this machine's jobs/ folder are skipped."""
+    out = []
+    for ex in json.loads(EXAMPLES.read_text()) if EXAMPLES.exists() else []:
+        if (pipeline.JOBS_DIR / ex["job"] / "plan.json").exists():
+            out.append({"title": ex["title"], "job_id": ex["job"], "thumb_rel": f"{ex['job']}/start.png",
+                        "events": pipeline.saved_events(ex["job"])})
+    return {"examples": out}
 
 
 @app.get("/", response_class=HTMLResponse)

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from 'react-native';
 import {
-  ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable,
+  ActivityIndicator, Image, KeyboardAvoidingView, Linking, Platform, Pressable,
   ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -14,12 +14,15 @@ const DEFAULT_API = process.env.EXPO_PUBLIC_API_URL ?? '';
 
 type Step = { title: string; instruction: string; video?: string; frame?: string };
 type Mistake = { step: number; title: string; why: string; video?: string; failed?: boolean };
+type Item = { name: string; price?: number; have_it?: boolean; why?: string; links?: { store: string; url: string }[] };
+type Savings = { pro?: string; pro_cost?: number[]; diy_cost?: number[]; minutes?: number; saved?: number | null; items?: Item[]; tip?: string };
 type Plan = {
   mode?: string; result?: string; mistake?: Mistake;
   object?: string; problem?: string; safe?: boolean; refusal_reason?: string | null;
-  tools_needed?: string[]; steps: Step[];
+  tools_needed?: string[]; steps: Step[]; savings?: Savings;
 };
 type Result = { videos: string[]; before: string; after: string; seconds?: number };
+type Example = { title: string; job_id: string; thumb_rel: string; events: { kind: string; data: any }[] };
 type Photo = { uri: string; mimeType?: string | null; width: number; height: number; link?: string };
 
 const C = { bg: '#0E0F0C', card: '#1A1B17', line: '#2A2C25', text: '#F3F1EA', dim: '#9C9B92', accent: '#F2C14E', ok: '#4ED99B', warn: '#FF9B6A' };
@@ -27,6 +30,34 @@ const C = { bg: '#0E0F0C', card: '#1A1B17', line: '#2A2C25', text: '#F3F1EA', di
 function Clip({ uri }: { uri: string }) {
   const player = useVideoPlayer(uri, (p) => { p.loop = true; p.muted = true; p.play(); });
   return <VideoView player={player} style={s.video} contentFit="contain" nativeControls />;
+}
+
+const usd = (a?: number[]) => (!a ? '' : a[0] === a[1] ? `$${a[0]}` : `$${a[0]}–${a[1]}`);
+
+function SavingsCard({ s: v }: { s: Savings }) {
+  // Pro cost vs doing it yourself, and the cheapest things to buy, each with store search links.
+  const pro = (v.pro_cost?.[1] ?? 0) > 0;
+  return (
+    <View style={[s.card, s.saveCard]}>
+      <Text style={s.saveTitle}>{pro && v.saved ? `Skip the ${v.pro}: save about $${v.saved}` : 'The cheap way'}</Text>
+      <Text style={s.body}>
+        {pro ? `A ${v.pro} usually charges ${usd(v.pro_cost)}. ` : ''}Doing it yourself: {usd(v.diy_cost)}{v.minutes ? `, about ${v.minutes} min` : ''}.
+      </Text>
+      {(v.items ?? []).map((it, i) => (
+        <View key={i} style={s.item}>
+          <Text style={s.itemName}>{it.name} · {it.have_it || !it.price ? 'you probably have this' : `about $${it.price}`}</Text>
+          {!!it.why && <Text style={s.itemWhy}>{it.why}</Text>}
+          <View style={s.links}>
+            {(it.links ?? []).map((l) => (
+              <Pressable key={l.store} onPress={() => Linking.openURL(l.url)}><Text style={s.link}>{l.store}</Text></Pressable>
+            ))}
+          </View>
+        </View>
+      ))}
+      {!!v.tip && <Text style={[s.body, { marginTop: 8 }]}>Tip: {v.tip}</Text>}
+      <Text style={s.itemWhy}>Prices are estimates for big US stores. Check the store for today's price.</Text>
+    </View>
+  );
 }
 
 function LiveStage({ still, steps, done, status }: { still: string; steps: Step[]; done: boolean; status: string }) {
@@ -132,11 +163,17 @@ export default function App() {
   const [showResult, setShowResult] = useState(false);
   const [still, setStill] = useState<string | null>(null);  // the exact frame FastPAN2 starts from
   const [done, setDone] = useState(false);
+  const [examples, setExamples] = useState<Example[]>([]);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => { if (pollRef.current) clearTimeout(pollRef.current); }, []);
 
   const base = api.replace(/\/+$/, '');
+
+  useEffect(() => {  // ready-made fixes for everyday struggles; the row stays hidden if the server has none
+    if (!base) return;
+    fetch(`${base}/api/examples`).then((r) => r.json()).then((j) => setExamples(j.examples ?? [])).catch(() => setExamples([]));
+  }, [base]);
 
   async function pick(fromCamera: boolean) {
     setError('');
@@ -184,37 +221,45 @@ export default function App() {
     }
   }
 
+  function handle(events: { kind: string; data: any }[], current: Plan | null) {
+    // Applies job events to the screen; used by live jobs and by saved examples.
+    let p = current;
+    let finished = false;
+    for (const ev of events) {
+      const d = ev.data;
+      if (ev.kind === 'received' && d.start_rel) {
+        setStill(`${base}/media/${d.start_rel}`);
+      } else if (ev.kind === 'plan') {
+        p = { ...d, steps: d.steps ?? [] };
+        if (d.safe === false) { finished = true; setStatus(''); }
+        else setStatus(`Making step 1 of ${p!.steps.length}...`);
+      } else if (ev.kind === 'step_started') {
+        setStatus(`Making step ${d.index} of ${d.total}...`);
+      } else if (ev.kind === 'clip' && p) {
+        p = { ...p, steps: p.steps.map((st, i) => (i === d.index - 1 ? { ...st, video: `${base}/media/${d.rel}`, frame: d.frame_rel && `${base}/media/${d.frame_rel}` } : st)) };
+      } else if (ev.kind === 'savings' && p) {
+        p = { ...p, savings: d };
+      } else if (ev.kind === 'mistake' && p?.mistake) {
+        p = { ...p, mistake: { ...p.mistake, video: `${base}/media/${d.rel}` } };
+      } else if (ev.kind === 'mistake_error' && p?.mistake) {
+        p = { ...p, mistake: { ...p.mistake, failed: true } };
+      } else if (ev.kind === 'done') {
+        finished = true; setDone(true); setStatus('Fixed. All steps ready.'); setElapsed(d.seconds);
+        const vids = d.full_rel ? [d.full_rel] : (d.clip_rels ?? []);
+        setResult({ videos: vids.map((r: string) => `${base}/media/${r}`), before: `${base}/media/${d.before_rel}`,
+                    after: `${base}/media/${d.after_rel}`, seconds: d.seconds });
+      } else if (ev.kind === 'error') {
+        finished = true; setStatus(''); setError(d.message);
+      }
+    }
+    return { p, finished };
+  }
+
   function poll(jobId: string, seen: number, current: Plan | null) {
     pollRef.current = setTimeout(async () => {
       try {
         const { events } = await (await fetch(`${base}/api/jobs/${jobId}`)).json();
-        let p = current;
-        let finished = false;
-        for (const ev of events.slice(seen)) {
-          const d = ev.data;
-          if (ev.kind === 'received' && d.start_rel) {
-            setStill(`${base}/media/${d.start_rel}`);
-          } else if (ev.kind === 'plan') {
-            p = { ...d, steps: d.steps ?? [] };
-            if (d.safe === false) { finished = true; setStatus(''); }
-            else setStatus(`Making step 1 of ${p!.steps.length}...`);
-          } else if (ev.kind === 'step_started') {
-            setStatus(`Making step ${d.index} of ${d.total}...`);
-          } else if (ev.kind === 'clip' && p) {
-            p = { ...p, steps: p.steps.map((st, i) => (i === d.index - 1 ? { ...st, video: `${base}/media/${d.rel}`, frame: d.frame_rel && `${base}/media/${d.frame_rel}` } : st)) };
-          } else if (ev.kind === 'mistake' && p?.mistake) {
-            p = { ...p, mistake: { ...p.mistake, video: `${base}/media/${d.rel}` } };
-          } else if (ev.kind === 'mistake_error' && p?.mistake) {
-            p = { ...p, mistake: { ...p.mistake, failed: true } };
-          } else if (ev.kind === 'done') {
-            finished = true; setDone(true); setStatus('Fixed. All steps ready.'); setElapsed(d.seconds);
-            const vids = d.full_rel ? [d.full_rel] : (d.clip_rels ?? []);
-            setResult({ videos: vids.map((r: string) => `${base}/media/${r}`), before: `${base}/media/${d.before_rel}`,
-                        after: `${base}/media/${d.after_rel}`, seconds: d.seconds });
-          } else if (ev.kind === 'error') {
-            finished = true; setStatus(''); setError(d.message);
-          }
-        }
+        const { p, finished } = handle(events.slice(seen), current);
         setPlan(p);
         if (finished) setBusy(false);
         else poll(jobId, events.length, p);
@@ -222,6 +267,14 @@ export default function App() {
         poll(jobId, seen, current); // network blip: keep trying
       }
     }, 2000);
+  }
+
+  function playExample(x: Example) {
+    if (pollRef.current) clearTimeout(pollRef.current);
+    setPhoto({ uri: `${base}/media/${x.thumb_rel}`, width: 1248, height: 704 });
+    setBusy(false); setError(''); setResult(null); setDone(false); setElapsed(null); setStill(null);
+    const { p } = handle(x.events, null);
+    setPlan(p); setStatus(`Example: ${x.title}`);
   }
 
   function reset() {
@@ -293,6 +346,20 @@ export default function App() {
               <Pressable style={[s.btn, s.btnMain, (!photo || busy) && { opacity: 0.4 }]} onPress={start} disabled={!photo || busy}>
                 {busy ? <ActivityIndicator color={C.bg} /> : <Text style={s.btnMainText}>Fix it</Text>}
               </Pressable>
+
+              {examples.length > 0 && (
+                <>
+                  <Text style={[s.label, { marginTop: 22 }]}>Or watch a fix people struggle with</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                    {examples.map((x) => (
+                      <Pressable key={x.job_id} style={s.exCard} onPress={() => playExample(x)}>
+                        <Image source={{ uri: `${base}/media/${x.thumb_rel}` }} style={s.exThumb} />
+                        <Text style={s.exTitle} numberOfLines={2}>{x.title}</Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                </>
+              )}
             </>
           )}
 
@@ -319,6 +386,7 @@ export default function App() {
                 <Text style={s.body}>{plan.problem}</Text>
                 {!!plan.tools_needed?.length && <Text style={s.tools}>You'll need: {plan.tools_needed.join(', ')}</Text>}
               </View>
+              {plan.savings && <SavingsCard s={plan.savings} />}
               {plan.steps.map((st, i) => (
                 <View key={i} style={s.card}>
                   <Text style={s.stepNum}>STEP {i + 1} OF {plan.steps.length}</Text>
@@ -388,10 +456,20 @@ const s = StyleSheet.create({
   status: { color: C.text, fontSize: 15 },
   error: { color: C.warn, marginTop: 12, fontSize: 14 },
   object: { color: C.text, fontSize: 20, fontWeight: '700' },
+  saveCard: { borderColor: C.ok },
+  saveTitle: { color: C.ok, fontSize: 18, fontWeight: '700', marginBottom: 6 },
+  item: { marginTop: 10 },
+  itemName: { color: C.text, fontSize: 15, fontWeight: '600' },
+  itemWhy: { color: C.dim, fontSize: 13, marginTop: 2 },
+  links: { flexDirection: 'row', gap: 16, marginTop: 4 },
+  link: { color: C.accent, fontSize: 14, fontWeight: '600' },
   tools: { color: C.ok, marginTop: 8, fontSize: 14 },
   stepNum: { color: C.accent, fontSize: 12, fontWeight: '700', letterSpacing: 1 },
   stepTitle: { color: C.text, fontSize: 18, fontWeight: '700', marginTop: 4 },
   body: { color: C.dim, fontSize: 15, marginTop: 4, lineHeight: 21 },
+  exCard: { width: 150, backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
+  exThumb: { width: '100%', aspectRatio: 1248 / 704, backgroundColor: '#000' },
+  exTitle: { color: C.text, fontSize: 13, fontWeight: '600', padding: 8 },
   stage: { width: '100%', aspectRatio: 1248 / 704, borderRadius: 14, overflow: 'hidden', backgroundColor: '#000' },
   chip: { position: 'absolute', top: 10, left: 10, right: 10, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   chipDot: { color: '#FF4D4D', fontSize: 12 },
