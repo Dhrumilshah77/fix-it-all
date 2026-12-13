@@ -12,7 +12,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 
 const DEFAULT_API = process.env.EXPO_PUBLIC_API_URL ?? '';
 
-type Step = { title: string; instruction: string; video?: string };
+type Step = { title: string; instruction: string; video?: string; frame?: string };
 type Mistake = { step: number; title: string; why: string; video?: string; failed?: boolean };
 type Plan = {
   mode?: string; result?: string; mistake?: Mistake;
@@ -27,6 +27,64 @@ const C = { bg: '#0E0F0C', card: '#1A1B17', line: '#2A2C25', text: '#F3F1EA', di
 function Clip({ uri }: { uri: string }) {
   const player = useVideoPlayer(uri, (p) => { p.loop = true; p.muted = true; p.play(); });
   return <VideoView player={player} style={s.video} contentFit="contain" nativeControls />;
+}
+
+function LiveStage({ still, steps, done, status }: { still: string; steps: Step[]; done: boolean; status: string }) {
+  // The fix happening on the user's own picture: every clip starts from this exact frame (or the
+  // previous clip's last frame), so each step plays in place as soon as FastPAN2 finishes it.
+  const clips = steps.map((st) => st.video).filter((v): v is string => !!v);
+  const [i, setI] = useState(-1);          // clip playing; -1 = still photo
+  const [waiting, setWaiting] = useState(false);
+  const ref = useRef({ i: -1, clips, done, waiting: false });
+  ref.current.clips = clips; ref.current.done = done;
+  const player = useVideoPlayer(null, (p) => { p.muted = true; p.loop = false; });
+
+  function go(n: number) {
+    const r = ref.current;
+    if (n === r.i) player.currentTime = 0; else player.replace(r.clips[n]);
+    r.i = n; r.waiting = false; setI(n); setWaiting(false);
+    player.play();
+  }
+
+  useEffect(() => {
+    const sub = player.addListener('playToEnd', () => {
+      const r = ref.current;
+      if (r.clips[r.i + 1]) go(r.i + 1);
+      else if (r.done) go(0);                       // all steps ready: loop the whole fix
+      else { r.waiting = true; setWaiting(true); }  // hold the last frame until the next step lands
+    });
+    return () => sub.remove();
+  }, [player]);
+
+  useEffect(() => {
+    const r = ref.current;
+    if (r.i === -1 && clips[0]) go(0);
+    else if (r.waiting && clips[r.i + 1]) go(r.i + 1);
+    else if (r.waiting && done) go(0);
+  }, [clips.length, done]);
+
+  const total = steps.length;
+  const holdFrame = i >= 0 ? steps[i]?.frame : undefined;
+  const label = i < 0 ? (status || 'Starting...')
+    : waiting ? `Rendering step ${i + 2} of ${total}...`
+    : `Step ${i + 1} of ${total}: ${steps[i]?.title ?? ''}`;
+  return (
+    <View style={s.stage}>
+      <Image source={{ uri: waiting && holdFrame ? holdFrame : still }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+      {i >= 0 && !waiting && <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />}
+      <View style={s.chip}>
+        {done ? <Text style={[s.chipDot, { color: C.ok }]}>●</Text> : i >= 0 && !waiting ? <Text style={s.chipDot}>●</Text> : <ActivityIndicator size="small" color={C.accent} />}
+        <Text style={s.chipText} numberOfLines={1}>{done ? `Fixed. ${label}` : label}</Text>
+      </View>
+      {total > 0 && (
+        <View style={s.segments}>
+          {steps.map((st, k) => (
+            <View key={k} style={[s.segment, { backgroundColor: k === i ? C.accent : st.video ? C.ok : 'rgba(255,255,255,0.3)' }]} />
+          ))}
+        </View>
+      )}
+    </View>
+  );
 }
 
 function MistakeCard({ m }: { m: Mistake }) {
@@ -71,6 +129,8 @@ export default function App() {
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [showResult, setShowResult] = useState(false);
+  const [still, setStill] = useState<string | null>(null);  // the exact frame FastPAN2 starts from
+  const [done, setDone] = useState(false);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => { if (pollRef.current) clearTimeout(pollRef.current); }, []);
@@ -88,13 +148,13 @@ export default function App() {
     if (res.canceled) return;
     const a = res.assets[0];
     setPhoto({ uri: a.uri, mimeType: a.mimeType, width: a.width, height: a.height });
-    setPlan(null); setStatus(''); setElapsed(null); setResult(null);
+    setPlan(null); setStatus(''); setElapsed(null); setResult(null); setStill(null); setDone(false);
   }
 
   async function start() {
     if (!photo) return;
     if (!base) { setShowSettings(true); setError('Set the server URL first.'); return; }
-    setBusy(true); setError(''); setPlan(null); setElapsed(null); setResult(null);
+    setBusy(true); setError(''); setPlan(null); setElapsed(null); setResult(null); setStill(null); setDone(false);
     setStatus('Looking at your photo...');
     try {
       // Expo's fetch takes a Blob, not React Native's { uri, name, type } object.
@@ -119,24 +179,25 @@ export default function App() {
         let finished = false;
         for (const ev of events.slice(seen)) {
           const d = ev.data;
-          if (ev.kind === 'plan') {
+          if (ev.kind === 'received' && d.start_rel) {
+            setStill(`${base}/media/${d.start_rel}`);
+          } else if (ev.kind === 'plan') {
             p = { ...d, steps: d.steps ?? [] };
             if (d.safe === false) { finished = true; setStatus(''); }
             else setStatus(`Making step 1 of ${p!.steps.length}...`);
           } else if (ev.kind === 'step_started') {
             setStatus(`Making step ${d.index} of ${d.total}...`);
           } else if (ev.kind === 'clip' && p) {
-            p = { ...p, steps: p.steps.map((st, i) => (i === d.index - 1 ? { ...st, video: `${base}/media/${d.rel}` } : st)) };
+            p = { ...p, steps: p.steps.map((st, i) => (i === d.index - 1 ? { ...st, video: `${base}/media/${d.rel}`, frame: d.frame_rel && `${base}/media/${d.frame_rel}` } : st)) };
           } else if (ev.kind === 'mistake' && p?.mistake) {
             p = { ...p, mistake: { ...p.mistake, video: `${base}/media/${d.rel}` } };
           } else if (ev.kind === 'mistake_error' && p?.mistake) {
             p = { ...p, mistake: { ...p.mistake, failed: true } };
           } else if (ev.kind === 'done') {
-            finished = true; setStatus('Fixed. All steps ready.'); setElapsed(d.seconds);
+            finished = true; setDone(true); setStatus('Fixed. All steps ready.'); setElapsed(d.seconds);
             const vids = d.full_rel ? [d.full_rel] : (d.clip_rels ?? []);
             setResult({ videos: vids.map((r: string) => `${base}/media/${r}`), before: `${base}/media/${d.before_rel}`,
                         after: `${base}/media/${d.after_rel}`, seconds: d.seconds });
-            setShowResult(true);
           } else if (ev.kind === 'error') {
             finished = true; setStatus(''); setError(d.message);
           }
@@ -153,7 +214,7 @@ export default function App() {
   function reset() {
     if (pollRef.current) clearTimeout(pollRef.current);
     setPhoto(null); setPlan(null); setProblem(''); setStatus(''); setBusy(false); setError(''); setElapsed(null);
-    setResult(null); setShowResult(false);
+    setResult(null); setShowResult(false); setStill(null); setDone(false);
   }
 
   const portrait = photo ? photo.height > photo.width : false;
@@ -177,7 +238,11 @@ export default function App() {
             </View>
           )}
 
-          {!plan && (
+          {photo && (busy || plan) && plan?.safe !== false && (
+            <LiveStage still={still ?? photo.uri} steps={plan?.steps ?? []} done={done} status={status} />
+          )}
+
+          {!plan && !busy && (
             <>
               {photo ? (
                 <View>
@@ -300,6 +365,12 @@ const s = StyleSheet.create({
   stepNum: { color: C.accent, fontSize: 12, fontWeight: '700', letterSpacing: 1 },
   stepTitle: { color: C.text, fontSize: 18, fontWeight: '700', marginTop: 4 },
   body: { color: C.dim, fontSize: 15, marginTop: 4, lineHeight: 21 },
+  stage: { width: '100%', aspectRatio: 1248 / 704, borderRadius: 14, overflow: 'hidden', backgroundColor: '#000' },
+  chip: { position: 'absolute', top: 10, left: 10, right: 10, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
+  chipDot: { color: '#FF4D4D', fontSize: 12 },
+  chipText: { color: '#fff', fontSize: 13, fontWeight: '700', backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, overflow: 'hidden', flexShrink: 1 },
+  segments: { position: 'absolute', left: 10, right: 10, bottom: 10, flexDirection: 'row', gap: 4 },
+  segment: { flex: 1, height: 4, borderRadius: 2 },
   video: { width: '100%', aspectRatio: 1248 / 704, borderRadius: 10, marginTop: 10, backgroundColor: '#000' },
   badge: { color: C.bg, backgroundColor: C.accent, alignSelf: 'flex-start', fontSize: 11, fontWeight: '800', letterSpacing: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, marginBottom: 8, overflow: 'hidden' },
   thumb: { width: '100%', aspectRatio: 1248 / 704, borderRadius: 10, backgroundColor: '#000' },

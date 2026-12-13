@@ -51,7 +51,7 @@ def _render_mistake(mistake, job, frame, seed, job_id, on_event, out):
     """Render the wrong way to do one step. A failure here never fails the job."""
     on_event("mistake_started", {"step": mistake["step"], "title": mistake["title"]})
     try:
-        reactor.render(mistake["video_prompt"], job / "mistake", seconds=mistake["seconds"],
+        reactor.render(f'{mistake["video_prompt"]} {planner.SCENE_LOCK}', job / "mistake", seconds=mistake["seconds"],
                        seed=seed + 100, start_image=frame)
         out["rel"] = f"{job_id}/mistake/output.mp4"
         on_event("mistake", {**mistake, "rel": out["rel"]})
@@ -68,7 +68,7 @@ def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42) 
 
     start = job / "start.png"
     info = prep_image(photo, start)
-    on_event("received", {"job_id": job_id, **info})
+    on_event("received", {"job_id": job_id, "start_rel": f"{job_id}/start.png", **info})
 
     p = planner.make_plan(start, problem)
     (job / "plan.json").write_text(json.dumps(p, indent=2))
@@ -85,12 +85,12 @@ def run(photo, problem, on_event=lambda kind, data: None, job_id=None, seed=42) 
                                               args=(mistake, job, frame, seed, job_id, on_event, mistake_out))
             mistake_thread.start()
         on_event("step_started", {"index": i, "total": len(p["steps"]), "step": step})
-        r = reactor.render(step["video_prompt"], job / f"step{i}", seconds=step["seconds"],
+        r = reactor.render(f'{step["video_prompt"]} {planner.SCENE_LOCK}', job / f"step{i}", seconds=step["seconds"],
                            seed=seed + i, start_image=frame)
         frame = Path(r["last_frame"])
         clips.append(r["video"])
         on_event("clip", {"index": i, "total": len(p["steps"]), "step": step, "video": r["video"],
-                          "rel": f"{job_id}/step{i}/output.mp4"})
+                          "rel": f"{job_id}/step{i}/output.mp4", "frame_rel": f"{job_id}/step{i}/last_frame.png"})
 
     full = stitch(clips, job / "full.mp4")
     shutil.copy(frame, job / "after.png")  # last frame of the last step = the fixed result

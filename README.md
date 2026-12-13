@@ -13,9 +13,12 @@ How the steps are chosen:
 | Your own steps, one per line (or `a, then b` / `a, b, c`) | Reactor only | One clip per step, in your order |
 | Only the problem ("lid is stuck") | Reactor only | Quick fix: one 10 s clip from your photo to the fixed result |
 | Only the problem, with `GEMINI_API_KEY` set | Reactor + Gemini (free) | Gemini reads the photo and writes 3 to 5 safe steps |
+| Only the problem, with `XAI_API_KEY` set | Reactor + Grok, Gemini as fallback | Grok writes the steps; if it fails (bad key, quota, junk reply) Gemini, then Anthropic, takes over. Order: `LLM_ORDER` |
 
 Every job also gets a **"Don't do this"** clip: FastPAN2 branches from the same frame as the riskiest step and
 simulates the wrong way (rushed, forced) and what goes wrong. With Gemini, it names the specific mistake. Turn it off with `SHOW_MISTAKE=0`.
+
+The app shows the fix live on your own picture: the photo becomes the stage, and each step's clip plays in place as soon as FastPAN2 finishes it (every clip starts from your photo, or from the last frame of the step before). Every video prompt also tells FastPAN2 to keep the room, background, lighting and camera exactly as in the photo.
 
 ## Run (3 terminals on the Mac)
 

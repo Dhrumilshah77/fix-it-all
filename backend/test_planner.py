@@ -37,7 +37,7 @@ class MakePlan(unittest.TestCase):
         self.assertEqual(p["mistake"]["step"], 3)
 
     def test_no_key_gives_quick_mode(self):
-        with mock.patch.dict(os.environ, {"LLM_PROVIDER": "gemini", "GEMINI_API_KEY": ""}):
+        with mock.patch.dict(os.environ, {"XAI_API_KEY": "", "GEMINI_API_KEY": "", "ANTHROPIC_API_KEY": ""}):
             p = planner.make_plan("photo.png", "the lid is stuck")
         self.assertEqual(p["mode"], "quick")
         self.assertEqual(len(p["steps"]), 1)
@@ -47,6 +47,25 @@ class MakePlan(unittest.TestCase):
         p = planner.make_plan("photo.png", "open the breaker panel, swap the wire, reset it")
         self.assertFalse(p["safe"])
         self.assertNotIn("mistake", p)
+
+    def test_grok_first_then_gemini(self):
+        keys = {"XAI_API_KEY": "x", "GEMINI_API_KEY": "g", "ANTHROPIC_API_KEY": "", "LLM_ORDER": ""}
+        good = '{"safe": true, "steps": [{"title": "a", "instruction": "a", "video_prompt": "a"}]}'
+        with mock.patch.dict(os.environ, keys), \
+             mock.patch.dict(planner.PROVIDERS, {"grok": ("XAI_API_KEY", mock.Mock(side_effect=RuntimeError("bad key"))),
+                                                 "gemini": ("GEMINI_API_KEY", mock.Mock(return_value=good))}):
+            os.environ.pop("LLM_ORDER")
+            p = planner.plan("photo.png", "the lid is stuck")
+        self.assertEqual(p["planner"], "gemini")
+
+    def test_grok_used_when_it_works(self):
+        good = '{"safe": true, "steps": []}'
+        gemini = mock.Mock()
+        with mock.patch.dict(os.environ, {"XAI_API_KEY": "x", "GEMINI_API_KEY": "g"}), \
+             mock.patch.dict(planner.PROVIDERS, {"grok": ("XAI_API_KEY", mock.Mock(return_value=good)),
+                                                 "gemini": ("GEMINI_API_KEY", gemini)}):
+            self.assertEqual(planner.plan("photo.png", "x")["planner"], "grok")
+        gemini.assert_not_called()
 
     def test_mistake_step_is_clamped(self):
         p = planner.add_mistake({"safe": True, "steps": [{"instruction": "Do a."}], "mistake": {"step": 9}})

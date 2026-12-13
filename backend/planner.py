@@ -2,7 +2,8 @@
 standalone FastPAN2 prompt per step.
 
 The LLM decides WHAT to do (correctness). FastPAN2 only illustrates it.
-Providers: Gemini (free tier, default) or Anthropic. Set LLM_PROVIDER in .env.
+Providers are tried in LLM_ORDER (default: grok, then gemini, then anthropic); the first one
+with a key that returns a plan wins, so a failing provider falls through to the next.
 """
 import base64
 import json
@@ -54,6 +55,11 @@ MISTAKE_PROMPT = ("Same scene, same viewpoint. A pair of hands tries to do this 
                   "One continuous shot.")
 
 
+# Appended to every FastPAN2 prompt so the clip stays in the user's own photo.
+SCENE_LOCK = ("Keep the starting image exactly as it is: the same room, background, lighting, objects and camera "
+              "position. Only the hands and the part being fixed move.")
+
+
 def _mime(path):
     return "image/png" if Path(path).suffix.lower() == ".png" else "image/jpeg"
 
@@ -96,6 +102,28 @@ def _gemini(photo, problem):
         reason = (cands[0].get("finishReason") if cands else None) or r.json().get("promptFeedback", {}).get("blockReason")
         raise RuntimeError(f"Gemini returned no plan for this photo ({reason or 'empty reply'}). Try another photo.")
     return "".join(p.get("text", "") for p in parts)
+
+
+def _grok(photo, problem):
+    """xAI's chat API is OpenAI-compatible; images go in as data URLs."""
+    key = os.environ.get("XAI_API_KEY")
+    if not key:
+        raise RuntimeError("XAI_API_KEY is not set")
+    body = {
+        "model": os.environ.get("GROK_MODEL", "grok-4"), "temperature": 0.4,
+        "messages": [
+            {"role": "system", "content": SYSTEM},
+            {"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": f"data:{_mime(photo)};base64,{_b64(photo)}"}},
+                {"type": "text", "text": _user_text(problem)},
+            ]},
+        ],
+    }
+    r = requests.post("https://api.x.ai/v1/chat/completions", json=body, timeout=120,
+                      headers={"Authorization": f"Bearer {key}"})
+    if not r.ok:
+        raise RuntimeError(f"Grok {r.status_code}: {r.text[:300]}")
+    return r.json()["choices"][0]["message"]["content"]
 
 
 def _anthropic(photo, problem):
@@ -158,12 +186,18 @@ def from_user_steps(problem, steps_text) -> dict:
 QUICK_SECONDS = int(os.environ.get("QUICK_SECONDS", "10"))
 
 
-def _provider():
-    return os.environ.get("LLM_PROVIDER", "gemini").lower()
+PROVIDERS = {"grok": ("XAI_API_KEY", _grok), "gemini": ("GEMINI_API_KEY", _gemini),
+             "anthropic": ("ANTHROPIC_API_KEY", _anthropic)}
+
+
+def _providers():
+    """Providers with a key, in LLM_ORDER."""
+    order = [n.strip().lower() for n in os.environ.get("LLM_ORDER", "grok,gemini,anthropic").split(",")]
+    return [n for n in order if n in PROVIDERS and os.environ.get(PROVIDERS[n][0])]
 
 
 def has_llm_key() -> bool:
-    return bool(os.environ.get("ANTHROPIC_API_KEY" if _provider() == "anthropic" else "GEMINI_API_KEY"))
+    return bool(_providers())
 
 
 def _unsafe_word(text):
@@ -229,8 +263,17 @@ def add_mistake(p) -> dict:
 
 
 def plan(photo_path, problem_text) -> dict:
-    text = (_anthropic if _provider() == "anthropic" else _gemini)(photo_path, problem_text)
-    p = _extract_json(text)
+    errors = []
+    for name in _providers():
+        try:
+            p = _extract_json(PROVIDERS[name][1](photo_path, problem_text))
+            break
+        except Exception as e:  # bad key, quota, blocked photo, junk reply: try the next provider
+            print(f"[planner] {name} failed, trying the next one: {e}")
+            errors.append(f"{name}: {e}")
+    else:
+        raise RuntimeError("No planner worked. " + " | ".join(errors))
+    p["planner"] = name
     for s in p.get("steps", []):
         s["seconds"] = max(5, min(int(s.get("seconds", 5) or 5), 10))
     p["steps"] = p.get("steps", [])[:5]
