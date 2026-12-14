@@ -2,3 +2,5 @@
 .venv/
 jobs/
 __pycache__/
+# screenshots with the owner's face and jacket stay local
+about/zip_*

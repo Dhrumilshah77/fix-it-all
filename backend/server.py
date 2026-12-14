@@ -27,6 +27,9 @@ import pipeline  # noqa: E402
 pipeline.JOBS_DIR.mkdir(exist_ok=True)
 app = FastAPI(title="Fix It All")
 app.mount("/media", StaticFiles(directory=pipeline.JOBS_DIR), name="media")
+ABOUT_SHOTS = Path(__file__).parent / "about"  # app screenshots for the about page
+ABOUT_SHOTS.mkdir(exist_ok=True)
+app.mount("/about-shots", StaticFiles(directory=ABOUT_SHOTS), name="about-shots")
 
 SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
 TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
@@ -184,3 +187,8 @@ def examples():
 @app.get("/", response_class=HTMLResponse)
 def home():
     return (Path(__file__).parent / "index.html").read_text()
+
+
+@app.get("/about", response_class=HTMLResponse)
+def about():
+    return (Path(__file__).parent / "about.html").read_text()
