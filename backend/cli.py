@@ -20,6 +20,8 @@ def log(kind, data):
         print(f"\nrendering step {data['index']}/{data['total']}: {data['step']['title']}")
     elif kind == "clip":
         print(f"  saved {data['video']}")
+    elif kind == "mistake":
+        print(f"  wrong way (step {data['step']}): {data['title']} -> {data['rel']}")
     elif kind == "done":
         print(f"\nDONE in {data['seconds']}s. Full video: {data['full']}")
     else:

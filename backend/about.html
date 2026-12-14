@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About Fix It All</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bench:#0E0F0C; --panel:#1A1B17; --line:#2A2C25;
+  --honey:#F2C14E; --mint:#4ED99B; --sky:#7DD3FC; --coral:#FF9B6A;
+  --paper:#F3F1EA; --muted:#9C9B92; --ink:#04223A;
+  --gutter:clamp(16px,4vw,48px);
+}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bench);color:var(--paper)}
+body{font-family:"Bricolage Grotesque",system-ui,sans-serif;font-size:18px;line-height:1.55;
+  background:
+    radial-gradient(60rem 40rem at 78% -10%,rgba(242,193,78,.13),transparent 60%),
+    radial-gradient(3px 3px at 14px 14px,#050604 60%,transparent 62%) 0 0/28px 28px,
+    var(--bench);
+  overflow-x:hidden}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--sky);outline-offset:3px;border-radius:6px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 var(--gutter)}
+nav{display:flex;justify-content:space-between;align-items:center;padding:22px 0}
+nav b{font-weight:800;font-size:1.25rem;color:var(--honey);letter-spacing:-.01em}
+nav a{font-weight:600;text-decoration:none;padding:10px 18px;border:1px solid var(--line);border-radius:999px;background:var(--panel)}
+nav a:hover{border-color:var(--honey)}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:40px;align-items:center;padding:40px 0 96px}
+.badge{display:inline-block;background:var(--sky);color:var(--ink);font-weight:800;font-size:.95rem;letter-spacing:.06em;padding:8px 16px;border-radius:999px}
+h1{font-size:clamp(2.6rem,6.2vw,5.2rem);line-height:.95;letter-spacing:-.035em;font-weight:800;margin:24px 0 22px;font-variation-settings:"opsz" 96}
+.lede{color:#CFCBBF;max-width:30em;font-size:1.15rem}
+.cta{display:inline-block;margin-top:30px;background:var(--honey);color:#151208;font-weight:800;text-decoration:none;padding:16px 28px;border-radius:16px;box-shadow:0 6px 0 #9C7A26}
+.cta:active{transform:translateY(3px);box-shadow:0 3px 0 #9C7A26}
+
+/* the 3D stage: the one bold thing on the page */
+.stage{perspective:1500px;height:min(640px,92vw);position:relative}
+.rig{position:absolute;inset:0;transform-style:preserve-3d;
+  transform:rotateX(var(--rx,10deg)) rotateY(var(--ry,-16deg));
+  transition:transform .5s cubic-bezier(.2,.7,.2,1)}
+.floor{position:absolute;left:8%;right:8%;bottom:2%;height:40%;border-radius:50%;
+  background:radial-gradient(closest-side,rgba(0,0,0,.75),transparent);transform:rotateX(90deg) translateZ(-40px);filter:blur(6px)}
+.phone{position:absolute;width:var(--w,240px);aspect-ratio:721/1568;border-radius:calc(var(--w,240px)*.16);padding:calc(var(--w,240px)*.035);
+  background:linear-gradient(145deg,#3a3c35,#0b0c0a 55%,#24261f);
+  box-shadow:inset 0 0 0 1.5px #4a4c44,0 40px 70px -20px rgba(0,0,0,.85),0 0 0 1px #000;
+  transform-style:preserve-3d}
+.phone::after{content:"";position:absolute;inset:0;border-radius:inherit;transform:translateZ(-14px);background:#0a0b09;box-shadow:0 0 0 1px #000}
+.phone img{display:block;width:100%;height:100%;object-fit:cover;border-radius:calc(var(--w,240px)*.13);transform:translateZ(1px)}
+.screen{position:absolute;border-radius:18px;overflow:hidden;background:#000;
+  box-shadow:0 0 0 8px #15160f,0 0 0 9px #3a3c35,0 50px 80px -24px rgba(0,0,0,.9)}
+.screen video{display:block;width:100%;aspect-ratio:1248/704;object-fit:cover}
+.hero .p1{--w:250px;left:4%;top:4%;transform:translateZ(-60px) rotateY(14deg)}
+.hero .scr{width:78%;right:-2%;top:34%;transform:translateZ(90px) rotateY(-6deg)}
+@media (prefers-reduced-motion:no-preference){
+  .rig.enter{animation:settle 1.4s cubic-bezier(.2,.75,.15,1) both}
+  @keyframes settle{from{transform:rotateX(58deg) rotateY(-38deg) translateY(60px);opacity:0}to{opacity:1}}
+}
+
+/* how it works: a real sequence, so it is numbered */
+.how{padding:72px 0;border-top:1px solid var(--line)}
+h2{font-size:clamp(2rem,4vw,3.1rem);line-height:1.02;letter-spacing:-.03em;font-weight:800;max-width:16em}
+.steps{list-style:none;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-top:44px;counter-reset:s}
+.steps li{counter-increment:s;padding:0 26px 0 0;position:relative}
+.steps li::before{content:counter(s);display:grid;place-items:center;width:46px;height:46px;border-radius:50%;
+  background:var(--panel);border:2px solid var(--honey);color:var(--honey);font-weight:800;margin-bottom:18px}
+.steps li:not(:last-child)::after{content:"";position:absolute;left:58px;right:12px;top:23px;border-top:2px dashed var(--line)}
+.steps b{display:block;font-size:1.2rem;line-height:1.2;margin-bottom:8px}
+.steps p{color:var(--muted);font-size:1rem}
+
+/* demos */
+.demo{padding:96px 0;border-top:1px solid var(--line)}
+.demo-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;align-items:end;margin-bottom:28px}
+.demo-head p{color:#CFCBBF}
+.tag{display:inline-block;font-weight:700;color:var(--honey);margin-bottom:10px}
+.demo .stage{height:min(800px,120vw)}
+.demo .scr{width:66%;left:17%;top:6%;transform:translateZ(40px)}
+.demo .pa{--w:230px;left:-1%;top:30%;transform:translateZ(130px) rotateY(24deg)}
+.demo .pb{--w:230px;right:-1%;top:34%;transform:translateZ(110px) rotateY(-24deg)}
+.notes{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:36px;position:relative;z-index:1}
+.note{border-left:3px solid var(--line);padding:2px 0 2px 18px}
+.note b{display:block;margin-bottom:4px}
+.note p{color:var(--muted);font-size:1rem}
+.note.shop{border-color:var(--mint)}
+.note.warn{border-color:var(--coral)}
+.stores{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.stores a{font-weight:700;font-size:.95rem;text-decoration:none;color:var(--honey);padding:7px 14px;border-radius:999px;border:1px solid #3d3a2a;background:#1d1b12}
+.stores a:hover{border-color:var(--honey)}
+
+.end{padding:96px 0 120px;border-top:1px solid var(--line);text-align:center}
+.end h2{margin:0 auto 10px}
+.end p{color:var(--muted);max-width:34em;margin:0 auto}
+footer{color:var(--muted);font-size:.9rem;padding:0 0 40px;text-align:center}
+
+@media (max-width:900px){
+  .hero,.demo-head{grid-template-columns:1fr}
+  .hero{padding-bottom:56px}
+  .steps{grid-template-columns:1fr 1fr;row-gap:36px}
+  .steps li:nth-child(2)::after{display:none}
+  .notes{grid-template-columns:1fr}
+  .hero .p1{--w:min(44vw,220px)}
+  .demo .pa,.demo .pb{--w:min(36vw,200px)}
+  .demo .scr{width:84%;left:8%}
+}
+@media (max-width:560px){
+  body{font-size:17px}
+  .steps{grid-template-columns:1fr}
+  .steps li::after{display:none}
+  .stage{height:118vw}
+  .demo .stage{height:150vw}
+  .hero .scr{width:92%;right:-4%;top:46%}
+  .demo .scr{width:100%;left:0;top:0}
+  .demo .pa{top:38%;left:-2%}
+  .demo .pb{top:42%;right:-2%}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav><b>Fix It All</b><a href="/">Try it</a></nav>
+
+  <header class="hero">
+    <div>
+      <span class="badge">POWERED BY PAN 2 WORLD MODEL</span>
+      <h1>Send a photo. Watch your own thing get fixed.</h1>
+      <p class="lede">Fix It All turns one photo of something broken into a short video of the fix, step by step, starting from your photo. It tells you what you'll need, what it costs, and where to buy it.</p>
+      <a class="cta" href="/">Fix something</a>
+    </div>
+    <div class="stage" data-tilt>
+      <div class="rig enter">
+        <div class="floor"></div>
+        <div class="phone p1"><img src="/about-shots/home.jpg" alt="The Fix It All home screen: take a photo, add what to do, press Fix it"></div>
+        <div class="screen scr"><video src="/media/19db3dea7d/full.mp4" poster="/media/19db3dea7d/start.png" autoplay muted loop playsinline aria-label="Fix video: a stuck jacket zipper"></video></div>
+      </div>
+    </div>
+  </header>
+
+  <section class="how" aria-labelledby="how">
+    <h2 id="how">From a photo to a fix in four steps</h2>
+    <ol class="steps">
+      <li><b>Take a photo</b><p>Point your camera at the thing that's broken. Add what you want done, or just say "fix it".</p></li>
+      <li><b>Get the plan</b><p>The steps, what you'll need, and what a pro would charge compared with doing it yourself.</p></li>
+      <li><b>Watch it fixed</b><p>PAN 2 turns your photo into a video of each step, so you see your own thing, not stock footage.</p></li>
+      <li><b>Buy what's missing</b><p>Every item links straight to Walmart, Amazon and Home Depot.</p></li>
+    </ol>
+  </section>
+
+  <section class="demo" aria-labelledby="d1">
+    <div class="demo-head">
+      <div><span class="tag">Demo 1</span><h2 id="d1">A stuck jacket zipper, on a real jacket</h2></div>
+      <p>This started as one photo of me in a black hoodie. PAN 2 straightened the jacket, found the slider and pulled it up, all in the same room and on the same jacket.</p>
+    </div>
+    <div class="stage" data-tilt>
+      <div class="rig">
+        <div class="floor"></div>
+        <div class="screen scr"><video src="/media/19db3dea7d/full.mp4" poster="/media/19db3dea7d/start.png" autoplay muted loop playsinline aria-label="Fix video: straighten the jacket, then zip it up"></video></div>
+        <div class="phone pa"><img src="/about-shots/zip_save.jpg" alt="The app showing the zipper fix and a savings card: skip the tailor, save about $9, with Home Depot, Walmart and Amazon links"></div>
+        <div class="phone pb"><img src="/about-shots/zip_steps.jpg" alt="The app showing step 1, straighten the jacket then zip, and a don't do this card"></div>
+      </div>
+    </div>
+    <div class="notes">
+      <div class="note shop"><b>Shop links for every item</b><p>A tailor charges $15 to $40. Doing it yourself costs $0 to $6, and each item opens a search at the store.</p>
+        <div class="stores"><a href="https://www.walmart.com/search?q=graphite+pencils" target="_blank" rel="noopener">Walmart</a><a href="https://www.amazon.com/s?k=graphite+pencils" target="_blank" rel="noopener">Amazon</a><a href="https://www.homedepot.com/s/graphite+pencils" target="_blank" rel="noopener">Home Depot</a></div></div>
+      <div class="note"><b>Your photo is the first frame</b><p>Every step starts from the last frame of the one before, so the fix stays on your jacket the whole way through.</p></div>
+      <div class="note warn"><b>What not to do</b><p>A separate clip shows the common mistake: yanking the slider at an angle jams it on the fabric.</p></div>
+    </div>
+  </section>
+
+  <section class="demo" aria-labelledby="d2">
+    <div class="demo-head">
+      <div><span class="tag">Demo 2</span><h2 id="d2">A jar lid that won't open</h2></div>
+      <p>Three steps, one jar from start to finish: warm the lid under hot running water, wipe everything dry with a napkin, then grip the lid with the napkin and twist.</p>
+    </div>
+    <div class="stage" data-tilt>
+      <div class="rig">
+        <div class="floor"></div>
+        <div class="screen scr"><video src="/media/975d005958/full.mp4" poster="/media/975d005958/start.png" autoplay muted loop playsinline aria-label="Fix video: opening a stuck jar lid"></video></div>
+        <div class="phone pa"><img src="/about-shots/jar_save.jpg" alt="The app showing the jar fix: you'll need hot tap water and a dry napkin, with store links"></div>
+        <div class="phone pb"><img src="/about-shots/jar_steps.jpg" alt="The app showing step 1, warm the lid under hot water, and step 2, wipe it dry"></div>
+      </div>
+    </div>
+    <div class="notes">
+      <div class="note shop"><b>About 2 minutes, $0 to $6</b><p>You probably have a towel already. If not, a rubber jar opener pad is about $5.</p>
+        <div class="stores"><a href="https://www.walmart.com/search?q=rubber+jar+opener" target="_blank" rel="noopener">Walmart</a><a href="https://www.amazon.com/s?k=rubber+jar+opener" target="_blank" rel="noopener">Amazon</a><a href="https://www.homedepot.com/s/rubber+jar+opener" target="_blank" rel="noopener">Home Depot</a></div></div>
+      <div class="note"><b>Why the hot water works</b><p>Only the metal lid heats up and expands, which loosens the seal. Drying stops your hands slipping.</p></div>
+      <div class="note warn"><b>What not to do</b><p>Twisting with wet or oily hands: your fingers slide around the lid however hard you squeeze.</p></div>
+    </div>
+  </section>
+
+  <section class="end">
+    <h2>Got something broken?</h2>
+    <p>Take a landscape photo, press Fix it, and watch the fix play out on your own thing.</p>
+    <a class="cta" href="/">Fix something</a>
+  </section>
+  <footer>Videos are illustrations. Follow the written steps, and stop if anything looks unsafe.</footer>
+</div>
+<script>
+// Tilt each 3D stage toward the pointer. Skipped for reduced motion and touch-only devices.
+if (matchMedia('(prefers-reduced-motion: no-preference) and (hover: hover)').matches) {
+  document.querySelectorAll('[data-tilt]').forEach(stage => {
+    const rig = stage.querySelector('.rig');
+    stage.addEventListener('pointermove', e => {
+      const r = stage.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+      rig.style.setProperty('--ry', `${-16 + x * 22}deg`);
+      rig.style.setProperty('--rx', `${10 - y * 14}deg`);
+    });
+    stage.addEventListener('pointerleave', () => { rig.style.removeProperty('--ry'); rig.style.removeProperty('--rx'); });
+  });
+}
+// Hero settle animation runs once, then hands the transform back to the tilt.
+document.querySelector('.rig.enter')?.addEventListener('animationend', e => e.target.classList.remove('enter'));
+</script>
+</body>
+</html>

@@ -2,14 +2,14 @@
 
 Send a photo of the thing that's broken on WhatsApp. Get the fix back as short videos, one per step, played out on **your own photo**.
 
-- An LLM looks at the photo and writes the correct steps (and refuses gas, wiring, brakes and other jobs for a pro).
+- Steps come from the user's own text, or from an LLM that looks at the photo (refusing gas, wiring, brakes and other jobs for a pro). With no LLM key, a bare problem gets one quick clip.
 - FastPAN2 (`reactor/fast-pan2`) renders each step starting from your photo, then from the last frame of the previous step, so the series reads as one continuous repair.
 
 ## Run
 
 ```bash
-cd ~/Desktop/fixitall/backend
-python3 -m venv .venv && source .venv/bin/activate
+cd backend
+python3.11 -m venv .venv && source .venv/bin/activate   # needs Python 3.10+
 pip install -r requirements.txt
 cp .env.example .env        # fill in keys
 
@@ -31,7 +31,7 @@ Twilio console > Messaging > Try it out > Send a WhatsApp message: join the sand
 | File | What it does |
 |---|---|
 | `reactor.py` | FastPAN2 client: upload, submit, poll, download |
-| `planner.py` | Photo + problem -> safe steps + one standalone video prompt per step |
+| `planner.py` | Photo + text -> safe steps + one standalone video prompt per step (`make_plan` picks user steps, LLM or quick mode) |
 | `pipeline.py` | Crop photo to 16:9, plan, render steps chained by last frame, stitch |
 | `server.py` | Twilio WhatsApp webhook + web API + media hosting |
 | `cli.py` | Run one job from the terminal |
