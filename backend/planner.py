@@ -36,25 +36,25 @@ safe=false if the photo does not show a fixable object. In those cases say who t
 Rules for each step's "video_prompt" (the video model has NO memory of earlier steps, so each prompt must stand alone):
 - The video model already sees the starting picture, so do NOT describe the scene. Name the part being fixed in a few
   words (e.g. "the chrome P-trap under the sink") and say what happens next.
-- ONE or two physical beats done by an adult's bare hands, at a calm, natural pace, in order, ending in a clear visible
-  result. A 5-second clip has room for one or two beats only.
+- Start it with the SAME one-sentence description of the person doing the job in every step and in the mistake (age,
+  hair, clothes, where they stand, "in a three-quarter view, face and upper body clearly visible, the same person the
+  whole time"), so the viewer sees who is working.
+- ONE or two physical beats done by that person's bare hands, at a calm, natural pace, in order, ending in a clear
+  visible result. A 5-second clip has room for one or two beats only.
 - Say where a tool from an earlier step goes (set down out of frame) so it does not float or linger.
-- The camera stays where it is, same viewpoint. One continuous shot, no cuts.
+- One continuous shot, no cuts.
 - Plain language, 25 to 60 words.
 
-Camera angle: the viewer must clearly see the part and the hands working on it, from the angle the person doing the job
-would look from. If that part is small or far away in the photo (under about a quarter of the frame, e.g. a chain on a
-whole bike, a valve at the bottom of a wheel, a hinge on a whole kitchen), make step 1 a "Get a close look" step with
-"camera": "move_in": no hands, the camera moves slowly to a close-up of that part from the working angle (say where:
-"down to knee height beside the crank", "around to the side of the wheel") and then holds still. Every later step has
-"camera": "still" and works in that close-up. If the photo already shows the part close up, all steps are "still".
+Camera: film it like a good how-to video. Every step has "camera": "follow": the camera shows the person, then moves in
+close on their hands and the part they work on, from the angle they look from, and holds steady so each movement is clear.
 Also give "focus": [x0, y0, x1, y1], the box (fractions 0 to 1 of the photo's width and height, from the top left)
 around the part being fixed plus room for two hands, seen from the working angle; null when the whole photo is right.
 Keep faces out of the box. When the photo has enough pixels the video starts from that crop instead of moving in.
 If a person's face is in the photo and the user wants it kept, use ONE longer step ("seconds": 12) where the person
 does the fix with their own hands, and start that step's video_prompt with: they keep their head still and look straight
 at the camera the whole time, with exactly the same face as in the starting picture (name their hair, glasses and facial
-hair). Looking down or chaining clips makes the video model redraw the face. No sound, no on-screen text, no faces.
+hair), with "camera": "still". Looking down or chaining clips makes the video model redraw the face. No sound, no
+on-screen text.
 
 Also pick the ONE most common or most costly mistake people make on this fix, and the step where they make it.
 Its "video_prompt" follows the same rules, but the hands make that mistake and the realistic bad result is visible
@@ -63,7 +63,7 @@ Its "video_prompt" follows the same rules, but the hands make that mistake and t
 Return ONLY JSON, no prose, with this shape:
 {"mode": "auto", "object": "...", "problem": "...", "safe": true, "refusal_reason": null, "result": "one sentence: what it looks like when fixed",
  "tools_needed": ["..."], "focus": null,
- "steps": [{"title": "short title", "instruction": "one or two sentences for the user", "video_prompt": "...", "seconds": 5, "camera": "still"}],
+ "steps": [{"title": "short title", "instruction": "one or two sentences for the user", "video_prompt": "...", "seconds": 5, "camera": "follow"}],
  "mistake": {"step": 2, "title": "short: the mistake, e.g. Prying it with a knife", "why": "one sentence: what goes wrong", "video_prompt": "..."}}
 """
 
