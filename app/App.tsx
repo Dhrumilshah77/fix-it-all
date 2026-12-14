@@ -181,7 +181,11 @@ export default function App() {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) { setError('Camera permission is needed to take a photo.'); return; }
     }
-    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8 };
+    // 'compatible' makes iOS hand over JPEG instead of HEIC, which the server can read
+    const opts: ImagePicker.ImagePickerOptions = {
+      mediaTypes: ['images'], quality: 0.8,
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+    };
     const res = fromCamera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
     if (res.canceled) return;
     const a = res.assets[0];

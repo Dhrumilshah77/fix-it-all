@@ -18,6 +18,9 @@ from urllib.parse import parse_qs, urljoin, urlparse
 
 import requests
 from PIL import Image, ImageFilter, ImageOps
+from pillow_heif import register_heif_opener
+
+register_heif_opener()  # iPhone photos arrive as HEIC
 
 import planner
 import reactor

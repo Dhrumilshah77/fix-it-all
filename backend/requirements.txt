@@ -1,5 +1,6 @@
 requests
 pillow
+pillow-heif
 python-dotenv
 fastapi
 uvicorn
