@@ -5,6 +5,8 @@
 
 # Fix It All
 
+https://fix-it-all-about.wasmer.app/
+
 Snap a photo of the thing that's broken. Get the fix, step by step, as short videos played out on your own photo.
 Built on IFM's FastPAN2 world model (Reactor) for the PAN 2 World Model Build Day.
 
