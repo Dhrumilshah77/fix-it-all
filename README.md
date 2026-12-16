@@ -1,3 +1,8 @@
+## Contributors
+
+- [Ayush Ojha](https://github.com/ayushozha)
+- [Dhrumil Shah](https://github.com/Dhrumilshah77)
+
 # Fix It All
 
 Snap a photo of the thing that's broken. Get the fix, step by step, as short videos played out on your own photo.
@@ -90,7 +95,4 @@ On the iOS Simulator use `EXPO_PUBLIC_API_URL=http://127.0.0.1:8000` and `npx ex
 Tests (offline, no keys): `cd backend && python -m unittest test_planner test_pipeline`.
 Optional: `brew install ffmpeg` (adds the all-steps-in-one video).
 
-## Contributors
 
-- [Ayush Ojha](https://github.com/ayushozha)
-- [Dhrumil Shah](https://github.com/Dhrumilshah77)
